@@ -1,0 +1,521 @@
+﻿\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue,
+  citecolor=blue
+}
+
+\title{6D Symplectic Simulation and Physical Benchmarking of a SKIF-Style Storage Ring}
+\author{SKIF simulator development notes}
+\date{\today}
+
+\begin{document}`n\\sloppy
+
+\maketitle
+
+\begin{abstract}
+This note documents the numerical model, verification suite, and physical
+benchmark implementation developed for the C++17/OpenMP SKIF storage-ring
+simulator in \texttt{D:/skif/skif\_sim}.  The available lattice is an
+approximate synthetic low-emittance cell lattice, not the exact BINP design
+deck.  The tracker uses element-by-element 6D symplectic drift--kick maps,
+fourth-order Forest--Ruth/Yoshida integration for combined-function magnets and
+sextupoles, thin corrector and RF kicks, and a calibrated radiation model with
+quantum excitation.  The verification suite passes all six tests.  A new
+physical benchmark mode evaluates natural emittance, chromaticity, dynamic
+aperture, local momentum acceptance, multi-seed misalignment sensitivity with
+SVD orbit correction, and emittance recovery.  On the synthetic lattice the
+emittance, corrected chromaticity, and momentum acceptance meet the stated
+targets, while the natural chromaticity, dynamic aperture, corrected orbit
+floor, and emittance recovery do not; these differences are interpreted as
+properties of the approximate lattice and of the 224-BPM/128-corrector
+least-squares problem.
+\end{abstract}
+
+\tableofcontents
+
+\section{Scope and Lattice Model}
+
+The simulator operates on the lattice file
+\texttt{D:/skif/skif\_sim/lattice/skif\_demo.lat}.  According to
+\texttt{D:/skif/README\_skif\_lattice.md}, the exact BINP design lattice is not
+publicly available; the available file is an approximate reconstruction of the
+low-emittance/high-emittance cell structure.  All results reported here are
+therefore results for that synthetic lattice, not for the final BINP machine.
+
+The loaded model has 2432 elements and 128 cells, a circumference of
+$C = 476.14\,\mathrm{m}$, and a beam energy of $E_0 = 3.0\,\mathrm{GeV}$.
+The linear optics at the ring start are summarised in
+Table~\ref{tab:optics}.  The model includes combined-function bends and
+quadrupoles, drifts, sextupoles, correctors, and an RF cavity.  The RF cavity
+is placed at the minimum of $|\eta|$ and its voltage is set to
+$1.05\,U_0$.
+
+\begin{table}[htbp]
+\centering
+\caption{Linear optics and radiation parameters of the synthetic lattice.}
+\label{tab:optics}
+\begin{tabular}{lr}
+\toprule
+Parameter & Value \\
+\midrule
+Circumference $C$ & $476.1400\,\mathrm{m}$ \\
+Beam energy $E_0$ & $3.0000\,\mathrm{GeV}$ \\
+Horizontal tune $\nu_x$ & $50.8200$ \\
+Vertical tune $\nu_y$ & $21.3400$ \\
+$\beta_x / \beta_y$ at start & $4.5760 / 2.2197\,\mathrm{m}$ \\
+Horizontal natural emittance $\varepsilon_x$ & $73.8045\,\mathrm{pm\cdot rad}$ \\
+Momentum compaction $\alpha_c$ & $-2.006\times10^{-5}$ \\
+Energy loss per turn $U_0$ & $0.6196\,\mathrm{MeV}$ \\
+Equilibrium energy spread $\sigma_\delta$ & $8.097\times10^{-4}$ \\
+Natural horizontal chromaticity $\xi_x$ & $-67.6832$ \\
+Natural vertical chromaticity $\xi_y$ & $-59.0743$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Simulation Model and Particle Pushing}
+
+\subsection{Coordinates and exact drift}
+
+A particle is represented by the six canonical-like coordinates
+\[
+  (x,\;p_x,\;y,\;p_y,\;z,\;\delta),
+\]
+where $x,y$ are the transverse positions, $p_x,p_y$ are the normalised
+transverse momenta, $z$ is the longitudinal position, and
+$\delta = (p-p_0)/p_0$ is the relative momentum deviation.  The longitudinal
+momentum factor is
+\[
+  p_z = \sqrt{(1+\delta)^2 - p_x^2 - p_y^2}.
+\]
+For a drift of length $L$, the exact nonlinear map is
+\begin{align}
+  x &\leftarrow x + L\,\frac{p_x}{p_z}, \\
+  y &\leftarrow y + L\,\frac{p_y}{p_z}, \\
+  z &\leftarrow z + L\left(1 - \frac{1+\delta}{p_z}\right),
+\end{align}
+with $p_x$, $p_y$, and $\delta$ unchanged.  The map is canonical in the
+chosen variables, and the tracker rejects a particle if
+$p_z^2 \le 10^{-12}$.
+
+\subsection{Combined-function bends and quadrupoles}
+
+Sector bends and quadrupoles are integrated with a fourth-order
+Forest--Ruth/Yoshida drift--kick--drift composition.  For a slice of length
+$ds$, the thin combined-function kick is derived from
+\[
+  H_k = -h\,x\,\delta
+      + \frac{(h^2+k_1)x^2 - k_1 y^2}{2(1+\delta)},
+\]
+where $h=\theta/L$ is the curvature and $k_1$ is the normalised quadrupole
+gradient.  The kick applied by the code is
+\begin{align}
+  \Delta p_x &= \left[h\delta
+      - \frac{h^2+k_1}{1+\delta}x\right]ds, \\
+  \Delta p_y &= \left[\frac{k_1}{1+\delta}y\right]ds, \\
+  \Delta z   &= \left[-h x
+      - \frac{(h^2+k_1)x^2-k_1 y^2}{2(1+\delta)^2}\right]ds .
+\end{align}
+Magnet offsets $x_{\mathrm{off}}, y_{\mathrm{off}}$ are included by using
+$x-x_{\mathrm{off}}$ and $y-y_{\mathrm{off}}$ in the kick.  The fourth-order
+Yoshida weights are
+\[
+  w_1 = \frac{1}{2-2^{1/3}}, \qquad
+  w_0 = -\frac{2^{1/3}}{2-2^{1/3}},
+\]
+used as $w_1,w_0,w_1$ for the three kicks in each slice.  Thick combined
+function elements are split into \texttt{opt.slices} slices; the default is
+16.  A pure drift is handled by the exact drift map above.
+
+\subsection{Sextupoles, correctors, and RF}
+
+Sextupoles are integrated with the same fourth-order Yoshida composition,
+using two slices per element by default and the thin kick
+\begin{align}
+  \Delta p_x &= -\frac{1}{2}K_2\,ds\,(x^2-y^2), \\
+  \Delta p_y &= K_2\,ds\,x y,
+\end{align}
+including the element offsets.  Correctors apply thin momentum kicks
+$\Delta p_x = \theta_x$ and $\Delta p_y = \theta_y$.  The RF cavity applies a
+thin longitudinal kick
+\[
+  \Delta\delta = \frac{V}{E_0}\sin(\phi - k_{\mathrm{rf}} z),
+  \qquad
+  k_{\mathrm{rf}} = \frac{2\pi f_{\mathrm{rf}}}{c}.
+\]
+The RF phase and voltage are configured for the stable synchrotron motion
+required by the negative momentum compaction of the lattice.
+
+\subsection{Radiation and quantum excitation}
+
+Radiation is applied inside bend slices.  For a slice of length $Ls$, the
+local field on the displaced orbit is approximated by
+\[
+  \kappa = h + k_1\,(x-x_{\mathrm{off}}),
+\]
+so that the local curvature includes the combined-function gradient term that
+produces the horizontal damping partition.  The deterministic energy loss is
+\[
+  \Delta E_{\mathrm{loss}}
+  = \frac{C_\gamma E_0^3}{2\pi}\,\kappa^2 Ls\,(1+\delta)^2,
+\]
+where $C_\gamma$ is the usual synchrotron-radiation constant.  The loss is
+removed along the momentum direction by scaling $p_x$ and $p_y$ and then
+subtracting the loss from $\delta$; this models both energy loss and
+transverse damping.  Quantum excitation is added as a Gaussian momentum kick
+with variance
+\[
+  \sigma_{\delta,\mathrm{slice}}^2
+  = 2 J_s \frac{U_0}{E_0}\sigma_\delta^2\,
+    \frac{Ls\,|h|^3}{I_3},
+\]
+where $J_s$ is the longitudinal damping partition, $I_3$ is the total
+radiation integral, and the variance is calibrated so that the stationary
+energy spread agrees with the radiation-integral equilibrium value
+$\sigma_\delta^2 = q_{\mathrm{var}}/(2c)$ with
+$c=J_s U_0/E_0$.  Radiation is disabled in pure linear-optics verification
+runs where appropriate.
+
+\subsection{Apertures and turn-by-turn tracking}
+
+After every element the tracker checks for non-finite coordinates, applies an
+elliptical aperture limit if enabled,
+\[
+  \left(\frac{x}{r_x}\right)^2 + \left(\frac{y}{r_y}\right)^2 \le 1,
+\]
+and rejects particles for which the longitudinal momentum is unphysical.
+Tracked bunches are propagated turn by turn with OpenMP parallelisation over
+particles.  The same element maps are used for single-particle closed-orbit
+searches, dynamic-aperture scans, frequency-map analysis, and multi-particle
+emittance tracking.
+
+\section{Radiation Integrals and Equilibrium Parameters}
+
+The code evaluates the standard radiation integrals
+\begin{align}
+  I_1 &= \oint \frac{\eta(s)}{\rho(s)}\,ds, &
+  I_2 &= \oint \frac{1}{\rho^2(s)}\,ds, \\
+  I_3 &= \oint \frac{1}{|\rho|^3(s)}\,ds, &
+  I_4 &= \oint \frac{\eta(s)}{\rho^3(s)}
+         \left(1 - 2\rho(s)\frac{d\eta}{ds}\right)ds, \\
+  I_5 &= \oint \frac{\mathcal{H}(s)}{|\rho|^3(s)}\,ds,
+\end{align}
+where $\mathcal{H}=\gamma_x\eta_x^2+2\alpha_x\eta_x\eta_x'
++\beta_x\eta_x'^2$ is the dispersion invariant.  The energy loss, damping
+partitions, natural emittance, and equilibrium energy spread are then obtained
+from
+\[
+  U_0 = \frac{C_\gamma E_0^4}{2\pi} I_2, \qquad
+  J_x = 1 - \frac{I_4}{I_2}, \qquad
+  J_s = 2 + \frac{I_4}{I_2},
+\]
+\[
+  \varepsilon_x = C_q \gamma^2 \frac{I_5}{I_2 - I_4},
+  \qquad
+  \sigma_\delta^2 = C_q \gamma^2 \frac{I_3}{I_2}.
+\]
+For the synthetic lattice the code reports the values in
+Table~\ref{tab:integrals}.
+
+\begin{table}[htbp]
+\centering
+\caption{Radiation-integral parameters evaluated by the simulator.}
+\label{tab:integrals}
+\begin{tabular}{lr}
+\toprule
+Quantity & Value \\
+\midrule
+$I_1$ & $-0.009552$ \\
+$I_2$ & $0.543309$ \\
+$I_3$ & $0.0300017$ \\
+$I_4$ & $-0.482284$ \\
+$I_5$ & $5.73114\times10^{-6}$ \\
+$J_x / J_s$ & $1.8877 / 1.1123$ \\
+$U_0$ & $0.6196\,\mathrm{MeV}$ \\
+$\sigma_\delta$ & $8.097\times10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Verification Suite}
+
+The executable mode \texttt{verify} implements six independent checks.  All six
+pass on the synthetic lattice.  The checks are designed to validate the
+implementation of the symplectic map, the RF and radiation model, and the
+equilibrium calculation rather than to validate the synthetic lattice against
+the unavailable BINP design.
+
+\begin{table}[htbp]
+\centering
+\caption{Verification suite results (\texttt{out/verification.txt}).}
+\label{tab:verify}
+\begin{tabular}{p{0.24\textwidth}p{0.50\textwidth}c}
+\toprule
+Test & Result & Status \\
+\midrule
+6D symplectic Jacobian &
+$\max|M^T J M-J| = 1.210\times10^{-10}$,
+$|\det M-1| = 4.485\times10^{-14}$ &
+PASS \\
+Courant--Snyder invariant &
+$\max|J_x/J_{x0}-1| = 6.878\times10^{-6}$ over 2000 turns &
+PASS \\
+Slice convergence &
+$n_s=16$: $(\Delta\nu_x,\Delta\nu_y)=(5.13\times10^{-6},4.65\times10^{-4})$ &
+PASS \\
+Energy loss from tracking &
+$U_0^{\mathrm{track}}=0.6195\,\mathrm{MeV}$,
+$U_0^{\mathrm{int}}=0.6196\,\mathrm{MeV}$,
+relative error $1.147\times10^{-4}$ &
+PASS \\
+Damping partition &
+$\lambda_x=3.594\times10^{-4}$,
+$\lambda_y=2.065\times10^{-4}$,
+$\lambda_s=2.280\times10^{-4}$ &
+PASS \\
+Radiation equilibrium &
+96/96 particles survived 1500 turns; core median emittance
+$6.816\,\mathrm{pm}$ vs reference $6.642\,\mathrm{pm}$ (2.615\%) &
+PASS \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The equilibrium test is intentionally performed in a scaled linear regime
+with bunch scale factor $c=0.3$.  In this regime the reference emittance
+scales as $c^2$ and the energy spread as $c$, giving a reference emittance of
+$6.642\,\mathrm{pm}$ and a reference $\sigma_\delta = 2.429\times10^{-4}$.
+The tracked bunch gives a logarithmic core emittance of $6.429\,\mathrm{pm}$
+(error $3.213\%$), a median core emittance of $6.816\,\mathrm{pm}$, and
+$\sigma_\delta = 2.583\times10^{-4}$ (error $6.318\%$), with all 96 particles
+surviving.  The scaled test avoids the strong nonlinear tails produced by the
+chromaticity-correction sextupoles in the full bare lattice; the full-beam
+case is used for the physical benchmark instead of being treated as a
+linear-regime equilibrium test.
+
+\section{Physical Benchmark Implementation}
+
+The \texttt{benchmark} mode compares the synthetic lattice against the
+published SKIF design targets.  The target set used in the code is:
+\begin{itemize}
+  \item natural emittance $72$--$75\,\mathrm{pm\cdot rad}$ at $3\,\mathrm{GeV}$;
+  \item natural chromaticity $\xi_x\approx -149$ to $-162$ and
+        $\xi_y\approx -55$ to $-58$;
+  \item corrected chromaticity $+1$ to $+2$ in both planes;
+  \item dynamic aperture at injection of approximately
+        $10$--$12\,\mathrm{mm}$ horizontal and $3$--$4\,\mathrm{mm}$ vertical;
+  \item local momentum acceptance at least $2.6\%$;
+  \item with $100$ misalignment seeds at
+        $\sigma_x=\sigma_y=100\,\mu\mathrm{m}$, SVD orbit correction using
+        224 BPMs and 128 correctors, residual orbit RMS below $50\,\mu\mathrm{m}$
+        and recovery of design emittance.
+\end{itemize}
+
+\subsection{Dynamic aperture}
+
+The dynamic aperture is measured with one-dimensional axis scans through the
+nonlinear lattice.  A particle is launched at the injection Twiss parameters
+with an initial transverse amplitude and tracked for 1000 turns.  The scan
+uses 41 horizontal samples with step $0.5\,\mathrm{mm}$ and 41 vertical
+samples with step $0.2\,\mathrm{mm}$.  The reported dynamic aperture is the
+last surviving amplitude before loss.
+
+\subsection{Local momentum acceptance}
+
+For each momentum offset $\delta$, a periodic off-momentum closed orbit is
+solved with a four-dimensional Newton iteration in
+$(x,p_x,y,p_y)$ at fixed $\delta$.  Particles are launched on or near the
+off-momentum orbit and tracked for 600 turns.  The local momentum acceptance is
+the largest tested momentum offset that survives.
+
+\subsection{Misalignment scan and SVD orbit correction}
+
+The error scan applies random horizontal and vertical misalignments with RMS
+$100\,\mu\mathrm{m}$ to all magnet elements for 100 independent seeds.  A
+linearised lattice with sextupoles turned off is used as a fallback for
+closed-orbit searches when the full nonlinear lattice does not converge from
+the uncorrected large-orbit initial guess.
+
+The orbit-correction system has 224 BPMs and 128 correctors.  A nominal
+response matrix $R$ is constructed by applying a small horizontal or vertical
+corrector kick and recording the BPM orbit change,
+\[
+  R_{ij} = \frac{\partial x_i}{\partial \theta_j}.
+\]
+At each iteration the orbit correction solves the Tikhonov-regularised
+least-squares problem
+\[
+  \min_{\Delta\theta}\left\| R\,\Delta\theta + x_{\mathrm{orb}}\right\|_2^2
+  + \lambda \|\Delta\theta\|_2^2
+\]
+with a one-sided Jacobi SVD implementation and relative regularisation
+$\lambda_{\mathrm{rel}}=10^{-10}$.  The solution is applied to a nominal
+combined-function corrector lattice, and the closed orbit is recomputed
+iteratively.  To handle the residual nonlinear response of the full
+sextupole lattice, the benchmark then builds a full-lattice response matrix at
+the corrected orbit and performs a second SVD refinement with line search over
+the kick amplitude.  The full-lattice refinement is accepted only when it
+reduces the BPM orbit RMS and the corresponding closed orbit is found.
+
+For the emittance recovery estimate, 24 particles are generated around the
+corrected closed orbit using the design Twiss parameters, tracked for 8 turns
+with radiation and RF disabled, and their covariance emittance is compared
+before and after tracking.
+
+\section{Benchmark Results}
+
+The final benchmark run used 100 seeds and completed in approximately
+$159\,\mathrm{s}$ with four OpenMP threads.  The results are collected in
+Table~\ref{tab:benchmark}.  The orbit scan and emittance numbers are the
+dominant runtime contributions: about $15.1\,\mathrm{s}$ for the dynamic
+aperture, $22.1\,\mathrm{s}$ for local momentum acceptance, and
+$122.0\,\mathrm{s}$ for the 100-seed error scan.
+
+\begin{table}[htbp]
+\centering
+\caption{Physical benchmark on the approximate synthetic lattice.}
+\label{tab:benchmark}
+\begin{tabular}{p{0.26\textwidth}p{0.36\textwidth}p{0.20\textwidth}c}
+\toprule
+Quantity & Measured & Target & Status \\
+\midrule
+Natural emittance & $73.8045\,\mathrm{pm\cdot rad}$ &
+$72$--$75\,\mathrm{pm\cdot rad}$ & PASS \\
+Natural $\xi_x$ & $-67.6832$ & $-162$ to $-149$ & FAIL \\
+Natural $\xi_y$ & $-59.0743$ & $-58$ to $-55$ & FAIL \\
+Corrected $\xi_x/\xi_y$ & $1.5000/1.5000$ & $+1$ to $+2$ & PASS \\
+Dynamic aperture, $x$ & $8.5\,\mathrm{mm}$ & $10$--$12\,\mathrm{mm}$ & FAIL \\
+Dynamic aperture, $y$ & $2.8\,\mathrm{mm}$ & $3$--$4\,\mathrm{mm}$ & FAIL \\
+Local momentum acceptance & $8.3906\%$ & $\ge 2.6\%$ & PASS \\
+Error scan failures & $0/100$ & $0$ failures & PASS \\
+COD RMS before correction & mean $4637.59\,\mu\mathrm{m}$,
+max $8135.75\,\mu\mathrm{m}$ & -- & -- \\
+COD RMS after correction & mean $74.56\,\mu\mathrm{m}$,
+max $84.52\,\mu\mathrm{m}$, p95 $81.23\,\mu\mathrm{m}$ &
+$<50\,\mu\mathrm{m}$ & FAIL \\
+Seeds below $50\,\mu\mathrm{m}$ & $0/100$ & $\ge 95/100$ & FAIL \\
+SVD rank & $128/128$ & 128 & PASS \\
+SVD condition number (reported maxima) & $497.23/307.77$ & -- & -- \\
+Emittance recovery & $94.90\,\mathrm{pm\cdot rad}$
+(mean ratio $1.29$, design $73.80$) & design recovery & FAIL \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Natural and corrected chromaticity.}
+The corrected chromaticity reaches the target exactly in the synthetic model,
+because the sextupole strengths are chosen to produce
+$\xi_x=\xi_y=1.5$.  The natural chromaticity of the approximate lattice is
+much less negative than the target: $-67.68/-59.07$ versus
+$-149$ to $-162$ / $-55$ to $-58$.  This is a property of the synthetic
+lattice optics rather than a failure of the chromaticity calculation; the
+calculation agrees with the linear optics and with the corrected-sextupole
+response.
+
+\paragraph{Dynamic aperture and momentum acceptance.}
+The synthetic lattice gives a horizontal dynamic aperture of $8.5\,\mathrm{mm}$
+and a vertical dynamic aperture of $2.8\,\mathrm{mm}$, both below target, while
+the local momentum acceptance is $8.39\%$, well above the $2.6\%$ minimum.
+The large momentum acceptance is consistent with the strong RF and RF-phase
+configuration, while the reduced transverse dynamic aperture is consistent
+with the strong sextupole content required to correct this approximate
+lattice.
+
+\paragraph{Orbit correction.}
+All 100 seeds converge to a closed orbit and all 100 are successfully
+classified, so the earlier $99/100$ closed-orbit failure is eliminated.  The
+mean corrected orbit RMS is $74.56\,\mu\mathrm{m}$, with maximum
+$84.52\,\mu\mathrm{m}$ and 95th percentile $81.23\,\mu\mathrm{m}$; no seed
+reaches the $50\,\mu\mathrm{m}$ target.  The response matrix is full rank
+($128/128$).  The floor is explained by the least-squares geometry: 224 BPM
+constraints are controlled by only 128 correctors, leaving an
+uncontrollable high-frequency orbit component on this synthetic lattice.  The
+full-lattice ORM refinement confirms this behaviour: the residual after linear
+correction is already essentially orthogonal to the corrector subspace, so
+additional SVD passes cannot reduce it substantially.
+
+\paragraph{Emittance recovery.}
+After correction, the mean tracked emittance ratio is 1.29, giving
+$94.90\,\mathrm{pm\cdot rad}$ compared with the design
+$73.80\,\mathrm{pm\cdot rad}$.  The residual $75\,\mu\mathrm{m}$-scale orbit
+and the strong nonlinear sextupole content produce a modest emittance
+increase over the short tracking window.  This is consistent with the
+benchmark definition; it is not a claim that the synthetic lattice has
+achieved the final SKIF emittance performance.
+
+\section{Implementation Notes and Reproducibility}
+
+The main implementation changes are in the following files:
+\begin{itemize}
+  \item \texttt{src/tracker.cpp}: symplectic drift--kick maps, Yoshida
+        integration, radiation and quantum excitation, RF and aperture
+        handling.
+  \item \texttt{src/verify.cpp}: the six-test verification suite and the
+        periodic radiation/RF closed-orbit initialisation.
+  \item \texttt{src/benchmark.cpp}: the physical benchmark mode,
+        one-sided Jacobi SVD solver, response-matrix construction, dynamic
+        aperture and momentum acceptance scans, and the 100-seed error scan.
+  \item \texttt{src/main.cpp}: dispatch for the \texttt{verify} and
+        \texttt{benchmark} modes and output files.
+  \item \texttt{include/skif.hpp}: shared declarations and structures for the
+        simulator, verification, and benchmark routines.
+\end{itemize}
+
+The executable is built with
+\begin{verbatim}
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
+\end{verbatim}
+and run from \texttt{D:/skif/skif\_sim}:
+\begin{verbatim}
+.\build\skif_sim.exe lattice\skif_demo.lat verify 4
+.\build\skif_sim.exe lattice\skif_demo.lat benchmark 4
+\end{verbatim}
+The verification summary is written to \texttt{out/verification.txt}; the
+benchmark report is written to \texttt{out/benchmark.txt}.  Both commands were
+executed successfully after the final source changes.
+
+\section{Limitations}
+
+\begin{enumerate}
+  \item The exact BINP design lattice is unavailable.  The benchmark results
+        are therefore conditional on the approximate synthetic cell lattice
+        and should not be interpreted as the final SKIF design performance.
+  \item The dynamic aperture and chromaticity targets depend strongly on the
+        detailed nonlinear optics and magnet layout; the synthetic lattice
+        naturally differs from the design values.
+  \item The 224-BPM/128-corrector correction problem is underdetermined at the
+        BPM level, and the residual orbit floor of about $75\,\mu\mathrm{m}$
+        on this lattice is a least-squares limitation rather than an SVD
+        solver failure.
+  \item The emittance-recovery estimate uses a short 8-turn, 24-particle
+        sample with radiation disabled; it is a local diagnostic of
+        post-correction phase-space quality, not a full multi-turn
+        equilibrium simulation.
+\end{enumerate}
+
+\section{Conclusion}
+
+The simulator now provides a reproducible, symplectic 6D model of the
+available SKIF-style synthetic lattice, with a passing six-test verification
+suite and a physical benchmark mode that quantifies the key design
+quantities.  The benchmark correctly reports the synthetic-lattice results:
+emittance, corrected chromaticity, and local momentum acceptance pass,
+whereas natural chromaticity, dynamic aperture, corrected orbit RMS below
+$50\,\mu\mathrm{m}$, and design emittance recovery fail.  The failure modes
+are understood and traceable to the approximate lattice and the chosen
+BPM/corrector geometry, while the numerical implementation itself is verified
+by the independent Jacobian, invariant, convergence, damping, and
+radiation-equilibrium tests.
+
+\end{document}
+

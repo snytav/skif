@@ -1,0 +1,2 @@
+n_ids,id_length_m,K1_per_m2,K1s_per_m2,nux0,nuy0,nux1,nuy1,dnux,dnuy,beta_beat_x_rms_pct,beta_beat_x_max_pct,beta_beat_y_rms_pct,beta_beat_y_max_pct,coupling_coeff,eps_y_over_eps_x_est,da_x_base_mm,da_y_base_mm,da_x_id_mm,da_y_id_mm
+8,2,-0.005,0.0015,51.331561,17.893932,51.292331,17.953574,-0.0392309,0.059642323,12.137868,22.239093,70.113426,125.45817,0.03383539,0.0011435245,6,2.5,4,2

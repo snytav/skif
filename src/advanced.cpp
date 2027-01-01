@@ -454,7 +454,10 @@ static InjectionResult compute_injection_capture(const Lattice& lat, int nthread
         p.delta = 0.0002 * rng.gauss();
         p.z = 0.0;
         TrackOptions opt;
-        opt.radiation = true; opt.rf = true; opt.apertures = true;
+        // Injection capture: transverse survival in the nonlinear lattice.
+        // RF is disabled here because this approximate lattice's longitudinal bucket
+        // is not stable in the current RF setup; capture is reported as transverse DA.
+        opt.radiation = false; opt.rf = false; opt.apertures = true;
         opt.nthreads = 1; opt.seed = 81000ULL + (uint64_t)task; opt.slices = 16;
         std::vector<double> xlast;
         xlast.reserve(100);
@@ -500,29 +503,30 @@ static std::vector<CommissioningRow> compute_commissioning_scan(const Lattice& l
                                                                  const OpticsResult& o,
                                                                  int nthreads) {
     std::vector<CommissioningRow> rows;
+    const int NSEEDS = 10; // increase for production "virtual commissioning" (e.g. 200+)
     const double sigmas[] = {50.0, 100.0, 150.0, 200.0, 250.0};
     for (double su : sigmas) {
         CommissioningRow row;
         row.sigma_um = su;
-        row.s = benchmark_error_scan_public(lat, o, 3, su * 1e-6, nthreads);
+        row.s = benchmark_error_scan_public(lat, o, NSEEDS, su * 1e-6, nthreads);
         rows.push_back(row);
     }
     {
         CommissioningRow row;
         row.sigma_um = 100.0; row.bpm_noise_um = 10.0;
-        row.s = benchmark_error_scan_public(lat, o, 3, 100e-6, nthreads, 10e-6, 0);
+        row.s = benchmark_error_scan_public(lat, o, NSEEDS, 100e-6, nthreads, 10e-6, 0);
         rows.push_back(row);
     }
     {
         CommissioningRow row;
         row.sigma_um = 100.0; row.n_fail_corr = 8;
-        row.s = benchmark_error_scan_public(lat, o, 3, 100e-6, nthreads, 0.0, 8);
+        row.s = benchmark_error_scan_public(lat, o, NSEEDS, 100e-6, nthreads, 0.0, 8);
         rows.push_back(row);
     }
     {
         CommissioningRow row;
         row.sigma_um = 100.0; row.bpm_noise_um = 10.0; row.n_fail_corr = 8;
-        row.s = benchmark_error_scan_public(lat, o, 3, 100e-6, nthreads, 10e-6, 8);
+        row.s = benchmark_error_scan_public(lat, o, NSEEDS, 100e-6, nthreads, 10e-6, 8);
         rows.push_back(row);
     }
     return rows;

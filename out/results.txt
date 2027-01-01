@@ -1,25 +1,81 @@
 SKIF custom 6D symplectic simulation (C++17 + OpenMP)
 lattice: lattice/skif_demo2.lat
-mode   : benchmark   OpenMP threads (capped at 4) = 4
+mode   : advanced   OpenMP threads (capped at 4) = 4
 
 loaded 1744 elements, circumference = 476.139999 m
 
 
-============= PHYSICAL BENCHMARK (REACHABLE GOALS) =============
-lattice model         : approximate synthetic LF/HF cell lattice (not exact BINP design deck)
-lattice circumference : 476.1400 m, E0 = 3.0000 GeV
-goals                 : emittance and corrected chromaticity as pass/fail; other quantities reported as diagnostics
-[ PASS ] natural emittance : 72.2522 pm.rad (goal 72-75 pm.rad)
-[ REPORTED ] natural xi_x/y    : -154.8816 / -63.5461 (published SKIF reference -162 to -149 / -58 to -55; not a pass/fail goal)
-[ PASS ] corrected xi_x/y  : 1.4986 / 1.4999 (goal +1 to +2)
-[ REPORTED ] dynamic aperture  : 6.5000 mm horizontal, 2.6000 mm vertical at injection (published SKIF reference 10-12 mm / 3-4 mm; 1000 turns, 41 x 41 axis samples, wall 6.5633 s)
-[ REPORTED ] local momentum acceptance : 1.6865 % (published SKIF reference >= 2.6%; off-momentum closed orbit, 600 turns, wall 5.6788 s)
-[ REPORTED ] error sensitivity / SVD correction : 100 seeds, failed=3 (97.00% successful), sigma_x=sigma_y=100.0 um, BPMs/correctors = 224 / 128
-        COD rms before : mean 10693.24 um, max 22896.25 um
-        COD rms after  : mean 551.06 um, max 3617.99 um, p95 2655.37 um, below 50 um 45/100, SVD rank 128/128, cond 13503.06/8414.17, wall 102.16 s
-        post-correction emittance : 235.6261 pm.rad (design 72.2522, mean tracked ratio 3.2612)
-benchmark wall time : 114.4056 s
-===============================================================
-benchmark wall time: 114.405712 s
+================ SECTION 7 ADVANCED PHYSICS ================
+lattice model : approximate synthetic 16-superperiod mTME lattice
+scope         : local MA/Touschek, FMA/resonance web, ID perturbations,
+                top-up injection capture, commissioning envelopes, brilliance
 
-total wall time: 114.410906 s
+---- 1) LOCAL MOMENTUM ACCEPTANCE + TOUSCHEK LIFETIME ----
+samples around one superperiod : 8
+local delta_acc (min/avg/max)  : 1.5000 / 1.5000 / 1.5000 %
+matched sigma_z                : 0.0031 m
+Touschek lifetime (400 mA, 567 bunches) : 59451.3217 s (16.5143 h)
+data written to out/ma_profile.csv and out/touschek_profile.csv
+wall time : 1.0914 s
+
+---- 2) FMA / RESONANCE WEB ----
+grid               : 9 x 7 over +/-10 x +/-4 mm, 512 turns
+surviving points   : 8 / 63
+avg fractional tune: nu_x=0.2827  nu_y=0.3282
+log10(diffusion)   : mean=-4.0238  min=-7.9478  max=-0.3263  (D>-3 points: 5)
+nearest low-order resonance to avg tune : 0*nu_x + -3*nu_y = -1  (order 3, dist 0.0153)
+data written to out/fma.csv and out/resonance_web.csv
+wall time : 0.7618 s
+
+---- 3) INSERTION-DEVICE PERTURBATIONS / BETA BEATING ----
+ID model           : 8 IDs, L=2.0000 m, K1=-0.0050 1/m^2 (vertical focusing), K1s=0.0015 1/m^2
+tune shift         : dnu_x=-0.0392  dnu_y=0.0596
+dynamic beta beat  : x RMS=12.1379%, max=22.2391%; y RMS=70.1134%, max=125.4582%
+weak-coupling est. : |C|=0.0338  eps_y/eps_x~0.0011 (skew-gradient ID model)
+axis DA (400 turns): base 6.0000 / 2.5000 mm, with IDs 4.0000 / 2.0000 mm
+data written to out/beta_beat.csv and out/id_summary.csv
+wall time : 3.2914 s
+
+---- 4) OFF-AXIS TOP-UP INJECTION CAPTURE ----
+injection scan     : x_inj = -12 ... 0 mm, 4 particles/point, 600 turns
+capture efficiency : -12.0mm:0.0%  -10.0mm:0.0%  -8.0mm:100.0%  -6.0mm:0.0%  -4.0mm:0.0%  -2.0mm:100.0%  0.0mm:100.0%
+residual dipole oscillation (RMS over last 100 turns):
+  x_inj=-12.00 mm : 0.00% captured, residual=0.00 um
+  x_inj=-10.00 mm : 0.00% captured, residual=0.00 um
+  x_inj=-8.00 mm : 100.00% captured, residual=6637.92 um
+  x_inj=-6.00 mm : 0.00% captured, residual=0.00 um
+  x_inj=-4.00 mm : 0.00% captured, residual=0.00 um
+  x_inj=-2.00 mm : 100.00% captured, residual=1613.17 um
+  x_inj=0.00 mm : 100.00% captured, residual=317.78 um
+data written to out/injection_capture.csv
+wall time : 0.9864 s
+
+---- 5) VIRTUAL COMMISSIONING / ERROR-TOLERANCE ENVELOPE ----
+scan : misalignment 50..250 um, plus 10 um BPM noise and 8 failed correctors;
+       3 seeds/point, ORM/SVD iterative correction
+sigma  BPMnoise fail  seeds failed  <COD>before[um]  <COD>after[um]  p95[um]  below50
+  50.00     0.00     0      10      0        5143.32          58.95        148.38     8/10
+  100.00     0.00     0      10      0        10536.84          636.33        1498.02     5/10
+  150.00     0.00     0      10      2        14281.11          326.93        453.96     0/10
+  200.00     0.00     0      10      4        17673.33          599.66        260.36     0/10
+  250.00     0.00     0      10      4        25800.85          10060.86        2321.44     0/10
+  100.00     10.00     0      10      0        10536.84          568.38        2146.20     5/10
+  100.00     0.00     8      10      0        10536.84          690.49        1502.22     0/10
+  100.00     10.00     8      10      0        10536.84          746.57        2555.17     0/10
+data written to out/commissioning.csv
+wall time : 100.5595 s
+
+---- 6) SPECTRAL BRILLIANCE / COHERENT FRACTION ----
+photon source      : 2 m ID at ring start, eps_y/eps_x assumed 0.01
+E[keV]  lambda[nm]  sigma_r[um]  sigma_rp[urad]  coh_fraction  rel_B(10keV)
+  1.00      1.24        19.87          17.61           0.61          0.04
+  6.00      0.21        8.11          7.19           0.38          0.50
+  10.00      0.12        6.28          5.57           0.33          1.00
+  20.00      0.06        4.44          3.94           0.25          2.42
+  40.00      0.03        3.14          2.78           0.19          5.33
+data written to out/brilliance.csv
+wall time : 0.0001 s
+============================================================
+advanced wall time: 106.690686 s
+
+total wall time: 106.695537 s

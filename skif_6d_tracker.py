@@ -36,45 +36,52 @@ YOSHIDA_K = np.array([_W1, _W0, _W1])
 # 2. 1D UNROLLED LATTICE BUILDER (LINEARLY STABLE PROTOTYPE SUPERPERIOD)
 # ==============================================================================
 def build_skif_superperiod():
+    """
+    Symmetric 4-cell FODO + straight-section superperiod (L = 29.75875 m)
+    tuned to ~72 deg phase advance per cell so both X and Y are strictly stable.
+    """
     elements = []
 
     def add(etype, length, angle=0.0, k1=0.0, k2=0.0, volt=0.0, freq=357e6,
             rx=0.012, ry=0.005, nslices=4):
         elements.append((etype, length, angle, k1, k2, volt, freq, rx, ry, nslices))
 
-    theta_main = (2.0 * np.pi / N_SUPERPERIODS) / 4.0
+    # 8 symmetric FODO half-cells per superperiod (4 full cells, total L = 29.75875 m)
+    # Each half-cell has length L_half = 29.75875 / 8 = 3.71984375 m
+    n_cells = 4
+    L_half = L_SUPERPERIOD / (2.0 * n_cells)  # 3.71984375 m
+    theta_dip = (2.0 * np.pi / N_SUPERPERIODS) / (2.0 * n_cells)  # 8 dipoles per superperiod
 
-    add(ELEM_DRIFT, 2.50, rx=0.012, ry=0.003)
+    # Target ~70 deg phase advance per cell -> focal length f = L_half / (2 * sin(35 deg)) ~ 3.24 m
+    # For quad length Lq = 0.40 m, |k1| = 1 / (f * Lq) ~ 0.77 m^-2
+    lq = 0.40
+    ldip = 0.80
+    lsext = 0.20
+    # Remaining drift per half-cell split symmetrically around dipole and sextupole
+    ld_rem = L_half - (lq + ldip + lsext)
+    d1 = 0.25 * ld_rem
+    d2 = 0.25 * ld_rem
+    d3 = 0.50 * ld_rem
+
+    # Place RF cavity at entrance of superperiod
     add(ELEM_RFCAV, 0.00, volt=2.4e6 / N_SUPERPERIODS, freq=357.0e6, rx=0.015, ry=0.015)
-    add(ELEM_DRIFT, 2.50, rx=0.012, ry=0.003)
 
-    add(ELEM_QUAD, 0.35, k1=0.52, nslices=6)
-    add(ELEM_DRIFT, 0.40)
-    add(ELEM_QUAD, 0.45, k1=-0.42, nslices=6)
-    add(ELEM_DRIFT, 0.50)
+    for _ in range(n_cells):
+        # Focusing half-cell (QF -> drift -> Dipole -> drift -> SF -> drift)
+        add(ELEM_QUAD, lq, k1=+0.76, nslices=6)
+        add(ELEM_DRIFT, d1)
+        add(ELEM_SBEND, ldip, angle=theta_dip, k1=0.0, nslices=8)
+        add(ELEM_DRIFT, d2)
+        add(ELEM_SEXT, lsext, k2=+8.0, nslices=4)
+        add(ELEM_DRIFT, d3)
 
-    for i in range(4):
-        add(ELEM_SBEND, 0.90, angle=theta_main, k1=-0.12, nslices=8)
-        add(ELEM_DRIFT, 0.35)
-        add(ELEM_SEXT, 0.20, k2=12.0, nslices=4)
-        add(ELEM_DRIFT, 0.30)
-        add(ELEM_QUAD, 0.40, k1=0.56, nslices=6)
-        add(ELEM_DRIFT, 0.30)
-        add(ELEM_SEXT, 0.20, k2=-16.0, nslices=4)
-        add(ELEM_DRIFT, 0.35)
-        if i < 3:
-            add(ELEM_QUAD, 0.35, k1=-0.46, nslices=6)
-            add(ELEM_DRIFT, 0.40)
-
-    add(ELEM_DRIFT, 0.50)
-    add(ELEM_QUAD, 0.45, k1=-0.42, nslices=6)
-    add(ELEM_DRIFT, 0.40)
-    add(ELEM_QUAD, 0.35, k1=0.52, nslices=6)
-
-    used_length = sum(e[1] for e in elements)
-    rem_length = L_SUPERPERIOD - used_length
-    assert rem_length > 0, f"Lattice length {used_length} exceeds superperiod {L_SUPERPERIOD}"
-    add(ELEM_DRIFT, rem_length)
+        # Defocusing half-cell (QD -> drift -> Dipole -> drift -> SD -> drift)
+        add(ELEM_QUAD, lq, k1=-0.78, nslices=6)
+        add(ELEM_DRIFT, d1)
+        add(ELEM_SBEND, ldip, angle=theta_dip, k1=0.0, nslices=8)
+        add(ELEM_DRIFT, d2)
+        add(ELEM_SEXT, lsext, k2=-11.0, nslices=4)
+        add(ELEM_DRIFT, d3)
 
     arr = np.array(elements, dtype=np.float64)
     return {
@@ -89,7 +96,6 @@ def build_skif_superperiod():
         "ry": arr[:, 8].copy(),
         "nslices": arr[:, 9].astype(np.int32),
     }
-
 
 # ==============================================================================
 # 3. 6D SYMPLECTIC KICK-DRIFT PHYSICS KERNELS (NUMBA JIT)

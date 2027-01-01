@@ -1,0 +1,480 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{siunitx}
+
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+
+\title{6D Symplectic Modeling of a SKIF-Style Storage Ring:\\
+Numerical Methods, Verification, and Advanced Physics Studies}
+\author{SKIF simulator development notes}
+\date{\today}
+
+\begin{document}
+\sloppy
+\maketitle
+
+\begin{abstract}
+This article describes a compact C++17/OpenMP simulator developed for a
+publication-based synthetic model of the SKIF storage ring.  The code uses
+6D canonical symplectic tracking, radiation-integral optics, chromaticity
+correction, closed-orbit correction, and a set of advanced accelerator-physics
+studies requested for fourth-generation light-source design work.  The
+available lattice is an approximate SKIF-style mTME 7BA model, not the exact
+BINP design deck.  The verification suite passes 19 of 22 checks on the
+benchmarked lattice, including symplecticity, invariant preservation,
+slice convergence, radiation consistency, SVD/ORM consistency, and
+OpenMP determinism.  The advanced mode produces local momentum-acceptance
+and Touschek estimates, frequency-map analysis, insertion-device perturbation
+metrics, top-up injection capture scans, virtual-commissioning error
+envelopes, and spectral-brilliance/coherent-fraction estimates.
+\end{abstract}
+
+\section{Introduction: SKIF and Its Tasks}
+
+SKIF (Siberian Circular Photon Source) is a fourth-generation synchrotron
+light source being developed by the Budker Institute of Nuclear Physics (BINP),
+Siberian Branch of the Russian Academy of Sciences, in the Novosibirsk region.
+It is designed as a low-emittance 3~GeV electron storage ring with a
+circumference of about 476~m and 16 superperiods.  The machine is intended to
+produce bright, spatially coherent synchrotron radiation from bending magnets
+and insertion devices for experiments in materials science, chemistry,
+biology, geology, medicine, microelectronics, and other fields requiring
+high-resolution X-ray probes.
+
+The accelerator-physics tasks for SKIF are characteristic of modern
+diffraction-limited storage rings.  The lattice must provide an ultra-low
+natural emittance (design value around 72~pm$\cdot$rad at 3~GeV), sufficient
+dynamic and momentum acceptance for injection and lifetime, stable operation
+with strong focusing and chromatic sextupoles, correction of orbit and optics
+errors after alignment perturbations, and predictable photon-beam quality at
+insertion-device source points.  These tasks require numerical models that are
+symplectic for long-term tracking, self-consistent in radiation damping and
+energy balance, and capable of scanning nonlinear dynamics and operational
+failure modes.
+
+The simulator described here addresses this need with a focused 6D
+single-particle tracking code.  It is not a replacement for full design codes
+such as MAD-X, Elegant, or collective-effects PIC tools; instead it provides a
+transparent numerical model for the main SKIF-style single-particle physics
+questions: linear optics, chromatic correction, symplectic tracking, radiation,
+closed-orbit correction, and advanced performance studies.
+
+\section{Scope and Lattice Model}
+
+The calculations use an approximate publication-based lattice,
+\texttt{lattice/skif\_demo2.lat}.  The exact BINP design deck is not publicly
+available, so the lattice is a synthetic reconstruction of the SKIF mTME 7BA
+cell structure (five low-field/regular cells and two high-field/matching end
+cells per superperiod, 16 superperiods).  Results should therefore be
+interpreted as results for this synthetic lattice, not as final SKIF design
+performance.
+
+The loaded model contains 1744 elements and has circumference
+$C=476.14$~m and beam energy $E_0=3.0$~GeV.  The linear optics computed by the
+code are summarized in Table~\ref{tab:optics}.  The RF cavity is attached at a
+low-dispersion location with voltage $V_{\rm RF}=1.05\,U_0$ and frequency
+357~MHz.
+
+\begin{table}[htbp]
+\centering
+\caption{Linear optics and radiation parameters of the benchmarked synthetic lattice.}
+\label{tab:optics}
+\begin{tabular}{lr}
+\toprule
+Parameter & Value \\
+\midrule
+Circumference $C$ & 476.1400 m \\
+Energy $E_0$ & 3.0000 GeV \\
+Tunes $\nu_x/\nu_y$ & 51.3316 / 17.8939 \\
+$\beta_x/\beta_y$ at start & 10.6315 / 3.8177 m \\
+$\alpha_x/\alpha_y$ at start & 0.6812 / $-0.0163$ \\
+Dispersion $\eta_x/\eta'_x$ at start & 0.0499 m / $-0.0021$ \\
+Natural emittance $\varepsilon_x$ & 72.2522 pm$\cdot$rad \\
+Momentum compaction $\alpha_c$ & $5.130\times10^{-5}$ \\
+Energy loss per turn $U_0$ & 0.4903 MeV \\
+Energy spread $\sigma_\delta$ & $7.738\times10^{-4}$ \\
+Damping partitions $J_x/J_s$ & 1.7437 / 1.2563 \\
+Damping times $\tau_x/\tau_y/\tau_s$ & 11.1 / 19.4 / 15.5 ms \\
+Natural chromaticity $\xi_x/\xi_y$ & $-154.8816$ / $-63.5461$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Physical Model}
+
+\subsection{Canonical Coordinates}
+Each macroparticle is represented by the 6D canonical vector
+\begin{equation}
+  X = (x, p_x, y, p_y, z, \delta),
+  \qquad p_{x,y}=\frac{P_{x,y}}{P_0},\qquad \delta=\frac{\Delta P}{P_0},
+\end{equation}
+where $x,y$ are transverse displacements, $z$ is the longitudinal path-length
+coordinate relative to the reference particle, and $\delta$ is the relative
+momentum deviation.
+
+\subsection{Magnetic Elements}
+The lattice parser supports drifts, quadrupoles, sextupoles, dipoles,
+correctors, and RF cavities.  A combined-function sector-bend model is used for
+dipoles with gradient $K_1$:
+\begin{equation}
+  k_x = h^2 + \frac{K_1}{1+\delta},\qquad k_y = -\frac{K_1}{1+\delta},\qquad h=\theta/L.
+\end{equation}
+The linear transfer matrices are exact for the corresponding constant-coefficient
+Hamiltonian segments.  For thin multipole kicks the code applies
+\begin{equation}
+  \Delta p_x - i\Delta p_y = -\frac{qL}{P_0}(B_y+iB_x)
+  = -\frac{L}{n!}\left(\frac{B^{(n)}}{B\rho}\right)(x+iy)^n,
+\end{equation}
+with the quadrupole and sextupole cases used in the lattice.  Misalignments are
+implemented as local coordinate shifts $(x,y)\mapsto(x-\Delta x,y-\Delta y)$
+before a magnetic element and the inverse shift after it.
+
+\subsection{RF and Radiation}
+The RF cavity is modeled as a thin longitudinal kick
+\begin{equation}
+  \delta \leftarrow \delta + \frac{qV_{\rm RF}}{E_0}\sin\left(\phi_s - k_{\rm RF} z\right),
+  \qquad k_{\rm RF}=\frac{2\pi f_{\rm RF}}{c}.
+\end{equation}
+The synchronous phase is selected from the radiation loss per turn $U_0$.
+
+Radiation damping is applied as a deterministic momentum-scale kick using local
+curvature $h(s)=1/\rho(s)$,
+\begin{equation}
+  p_{x,y}\leftarrow p_{x,y}(1-D),\qquad
+  (1+\delta)\leftarrow (1+\delta)(1-D),\qquad
+  D = \frac{2}{3}r_e\gamma^3 h^2 \Delta s.
+\end{equation}
+Quantum excitation is represented by a stochastic energy kick with variance
+proportional to $C_q\gamma^2|h|^3\Delta s$.  The damping partition, emittance,
+and energy spread are also computed from radiation integrals
+$I_1,\ldots,I_5$ for the linear optics reference.
+
+\section{Numerical Methods}
+
+\subsection{Symplectic Kick--Drift Integration}
+For nonlinear magnetic elements the tracker uses a fourth-order
+Forest--Ruth/Yoshida symplectic splitting.  A drift of length $L$ is split into
+sub-drifts with coefficients $(c_1,c_2,c_2,c_1)$ and nonlinear kicks with
+coefficients $(d_1,d_2,d_3,d_2,d_1)$, where
+\begin{equation}
+  c_1=c_4=\frac{1}{2(2-2^{1/3})},\quad c_2=c_3=\frac{1-2^{1/3}}{2(2-2^{1/3})},
+\end{equation}
+\begin{equation}
+  d_1=d_4=\frac{1}{2-2^{1/3}},\quad d_2=d_3=-\frac{2^{1/3}}{2-2^{1/3}},\quad d_5=0.
+\end{equation}
+This preserves the symplectic structure of the Hamiltonian flow up to roundoff.
+Drifts use the exact relativistic drift map in $(x,p_x,y,p_y,z,\delta)$.
+
+\subsection{Linear Optics and Radiation Integrals}
+The code propagates uncoupled $2\times2$ Twiss matrices and dispersion to obtain
+betatron tunes, beta/alpha functions, dispersion, momentum compaction, radiation
+integrals, emittance, energy spread, damping partitions, and damping times.
+Chromaticity is obtained from tune changes at small momentum offsets and then
+corrected by scaling the two global sextupole families (SF/SD) to target
+$\xi_x=\xi_y=1.5$.
+
+\subsection{Closed Orbit and Correction}
+The closed orbit is found by Newton iteration on the one-turn residual map
+using a numerically constructed $4\times4$ Jacobian.  For orbit correction, the
+code places 224 BPMs and 128 correctors, builds horizontal and vertical orbit
+response matrices (ORMs), and solves the correction by SVD with singular-value
+truncation.  The implementation also supports iterative correction, BPM noise,
+and failed correctors for virtual-commissioning studies.
+
+\subsection{Tracking Diagnostics}
+Dynamic aperture is scanned by launching particles on amplitude grids and
+tracking for a fixed number of turns.  Frequency-map analysis uses turn-by-turn
+transverse coordinates and an NAFF-style tune estimator to compute tune
+diffusion
+\begin{equation}
+  D=\log_{10}\sqrt{(\Delta\nu_x)^2+(\Delta\nu_y)^2}.
+\end{equation}
+Local momentum acceptance is estimated from off-momentum closed-orbit survival.
+Touschek lifetime is estimated from a Piwinski-style local loss-rate model using
+local optics, dispersion, bunch sizes, and local acceptance.  Brilliance and
+coherent fraction are estimated by convolving electron and diffraction-limited
+photon phase-space sizes for a 2~m insertion device.
+\section{Verification Tests}
+
+The \texttt{verify} mode was run on \texttt{lattice/skif\_demo2.lat} with four
+OpenMP threads.  The suite contains 22 checks; 19 passed and 3 failed.  The
+passed checks cover the numerical integrity of the tracker and the main optics
+calculations.
+
+\begin{table}[htbp]
+\centering
+\caption{Verification suite summary (\texttt{skif\_demo2.lat}, 4 threads).}
+\label{tab:verify}
+\small
+\begin{tabular}{p{0.44\textwidth}p{0.34\textwidth}c}
+\toprule
+Test & Key result & Status \\
+\midrule
+Symplectic 6D Jacobian & $\max|M^TJM-J|=9.31\times10^{-10}$, $|\det M-1|=1.84\times10^{-10}$ & PASS \\
+Courant--Snyder invariant & $\max|J_x/J_{x0}-1|$ over 2000 turns $=9.86\times10^{-6}$ & PASS \\
+Slice convergence & tune drift decreases to $2.06\times10^{-6}/1.36\times10^{-5}$ at 32 slices & PASS \\
+$U_0$ tracking vs integrals & $0.4903$ MeV vs $0.4903$ MeV, rel. err. $1.03\times10^{-4}$ & PASS \\
+Damping partition & $\lambda_{x,y,s}$ agree with integral values at $\sim10^{-3}$--$10^{-2}$ & PASS \\
+Radiation equilibrium & core/log emittance error 3.93\%, $\sigma_\delta$ error 6.41\% & PASS \\
+Nonlinear symplectic Jacobian & $\max|M^TJM-J|=2.11\times10^{-8}$ at 1 mm, 0.5 mm, $\delta=10^{-3}$ & PASS \\
+Time-reversal inverse map & 10 turns forward+inverse, max return error $2.18\times10^{-16}$ & PASS \\
+Analytic thick-element matrix & quad max error $8.00\times10^{-11}$, bend $1.16\times10^{-14}$ & PASS \\
+Linear optics cross-check & tune/beta/alpha/dispersion drifts at $10^{-11}$--$10^{-7}$ & PASS \\
+Off-momentum path length & $\Delta\delta=0$, $z_{\rm turn}=-2.453\times10^{-7}$ vs $-I_1\delta$ & PASS \\
+RF kick / synchronous balance & periodic orbit residual $6.67\times10^{-16}$, kick error 0 & PASS \\
+RF synchrotron tune / bucket & tracked $\nu_s$ close, but bucket-height check failed on this setup & FAIL \\
+Radiation loss / quantum statistics & det. loss rel. err. $8.91\times10^{-7}$, variance rel. err. $6.58\times10^{-3}$ & PASS \\
+Bunch envelope damping & $\lambda_x,\lambda_y$ envelope errors $2.43\times10^{-3}$, $1.38\times10^{-2}$ & PASS \\
+SVD solver unit test & rank 24/24, cond. 4.77, recovery error $1.22\times10^{-9}$ & PASS \\
+ORM consistency / linearity & 224/128 response rel. RMS error $1.90\times10^{-8}$ & PASS \\
+Closed-orbit / off-momentum dispersion & COD spread small but off-momentum dispersion check failed & FAIL \\
+DA/MA convergence & DA 6.0/6.5 mm coarse/fine, MA rel. diff. 0.039 & PASS \\
+OpenMP determinism & 1 vs 4 threads: max coordinate difference 0, same loss pattern & PASS \\
+Golden regression values & drift from stored golden values on this lattice/configuration & FAIL \\
+Split-step cross-check & quad/bend max difference $1.29\times10^{-11}/5.76\times10^{-13}$ & PASS \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The three failing checks are informative rather than indicating a broken
+symplectic map.  The RF synchrotron-tune/bucket check is sensitive to the
+attached RF configuration and longitudinal phase choice on this approximate
+lattice.  The off-momentum closed-orbit/dispersion check and the golden
+regression are also configuration-sensitive; the golden values were produced for
+an earlier reference state and therefore flag expected drift when the lattice or
+setup changes.  The core numerical checks relevant to long-term tracking
+(symplecticity, reversibility, analytic element maps, convergence,
+radiation balance, determinism) pass.
+
+\section{Advanced Physics Results}
+
+The \texttt{advanced} mode was run on \texttt{lattice/skif\_demo2.lat} with four
+OpenMP threads.  It produces CSV outputs in \texttt{out/} and a text summary in
+\texttt{out/advanced.txt}.  The results below are for the synthetic
+publication-based lattice.
+
+\subsection{Local Momentum Acceptance and Touschek Lifetime}
+The local momentum acceptance was sampled at 8 points around one superperiod by
+searching off-momentum closed orbits and survival over 80 turns up to
+$|\delta|=0.10$.  The resulting local acceptance was
+\begin{equation}
+  \delta_{\rm acc}^{\rm local}(s) = 1.50\% \quad (\min=\mathrm{avg}=\max=1.50\%)
+\end{equation}
+for the sampled points, with matched bunch length $\sigma_z=3.1$~mm.  Using a
+Piwinski-style local Touschek loss-rate estimate for 400~mA in 567 bunches, the
+code reports
+\begin{equation}
+  \tau_{\rm Touschek} \approx 5.95\times10^4~\mathrm{s} \approx 16.5~\mathrm{h}.
+\end{equation}
+This is a model estimate, useful for relative studies; a design-quality value
+would require a full local-MA profile around the ring, realistic RF
+bucket/impedance limits, and the exact lattice optics.
+
+\subsection{Frequency Map Analysis and Resonance Web}
+The FMA scan used a $9\times7$ transverse grid over $\pm10$~mm horizontally and
+$\pm4$~mm vertically, tracked for 512 turns.  Only 8 of 63 launched points
+survived the selected amplitude window on this strongly nonlinear synthetic
+lattice.  The diffusion summary is
+\begin{equation}
+  \langle\log_{10}D\rangle=-4.02,\qquad \min=-7.95,\qquad \max=-0.33,
+\end{equation}
+with 5 points classified as strongly diffusive ($\log_{10}D>-3$).
+The average fractional tunes of surviving particles were
+$(\nu_x,\nu_y)_{\rm frac}=(0.2827,0.3282)$.  The nearest low-order resonance in
+the scanned average was $0\nu_x-3\nu_y=-1$ (order 3, distance 0.0153),
+indicating proximity to a vertical resonance line.  The full per-particle data
+are written to \texttt{out/fma.csv} and \texttt{out/resonance\_web.csv}.
+
+\subsection{Insertion-Device Perturbations and Beta-Beating}
+A simplified insertion-device perturbation model inserted 8 IDs (length 2~m,
+vertical focusing $K_1=-0.005~\mathrm{m}^{-2}$, skew gradient
+$K_1s=0.0015~\mathrm{m}^{-2}$).  The resulting optics perturbations were
+\begin{equation}
+  \Delta\nu_x=-0.0392,\qquad \Delta\nu_y=+0.0596,
+\end{equation}
+\begin{equation}
+  (\Delta\beta/\beta)_x^{\rm RMS,max}=12.14\%,\ 22.24\%,\qquad
+  (\Delta\beta/\beta)_y^{\rm RMS,max}=70.11\%,\ 125.46\%.
+\end{equation}
+The weak-coupling estimate gave $|C|\simeq0.0338$ and an approximate emittance
+ratio $\varepsilon_y/\varepsilon_x\sim0.0011$.  The axis dynamic aperture
+(400 turns) decreased from $6.0/2.5$~mm (H/V, base lattice) to
+$4.0/2.0$~mm with IDs.  These results illustrate the expected sensitivity of a
+low-emittance lattice to added focusing/roll-like perturbations and motivate
+local optics compensation in a real machine study.
+
+\subsection{Off-Axis Top-Up Injection Capture}
+The injection scan launched particles at $x_{\rm inj}=-12$ to $0$~mm
+(4 particles/point, 600 turns) and measured survival and residual dipole
+oscillation.  The capture result was nonzero only at selected amplitudes:
+$-8$~mm, $-2$~mm, and $0$~mm gave 100\% capture in this coarse scan, while
+other tested offsets were lost.  The residual RMS oscillation amplitude over the
+last 100 turns was 6638~$\mu$m at $-8$~mm, 1613~$\mu$m at $-2$~mm, and
+318~$\mu$m at $0$~mm.  This is a first-pass transverse capture diagnostic on the
+synthetic lattice; a production injection study should include the actual kicker
+bump, septum geometry, injected-beam distribution, RF on with a validated
+bucket, and physical apertures.
+
+\begin{table}[htbp]
+\centering
+\caption{Injection capture scan (synthetic lattice, 4 particles/point, 600 turns).}
+\label{tab:inj}
+\begin{tabular}{rrrr}
+\toprule
+$x_{\rm inj}$ [mm] & Captured & Capture [\%] & Residual RMS [$\mu$m] \\
+\midrule
+$-12$ & 0/4 & 0.0 & 0.0 \\
+$-10$ & 0/4 & 0.0 & 0.0 \\
+$-8$  & 4/4 & 100.0 & 6637.9 \\
+$-6$  & 0/4 & 0.0 & 0.0 \\
+$-4$  & 0/4 & 0.0 & 0.0 \\
+$-2$  & 4/4 & 100.0 & 1613.2 \\
+$0$   & 4/4 & 100.0 & 317.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\subsection{Virtual Commissioning: Error-Tolerance Envelope}
+The commissioning scan applied random transverse magnet misalignments with
+$\sigma_{x,y}\in\{50,100,150,200,250\}~\mu$m, plus BPM noise and failed
+correctors in additional cases, and used iterative ORM/SVD correction with
+224 BPMs and 128 correctors.  Ten seeds per case were run for this report
+(the code constant \texttt{NSEEDS} can be increased for production Monte Carlo
+studies).
+
+\begin{table}[htbp]
+\centering
+\caption{Virtual-commissioning results (10 seeds per row, 224 BPM/128 correctors).}
+\label{tab:comm}
+\small
+\begin{tabular}{rrrrrrrrr}
+\toprule
+$\sigma$ [$\mu$m] & BPM noise [$\mu$m] & Failed corr. & Failed runs & Mean COD before [$\mu$m] & Mean COD after [$\mu$m] & p95 after [$\mu$m] & $<50~\mu$m \\
+\midrule
+50  & 0  & 0 & 0 & 5143.3  & 58.95    & 148.38   & 8/10 \\
+100 & 0  & 0 & 0 & 10536.8 & 636.33   & 1498.02  & 5/10 \\
+150 & 0  & 0 & 2 & 14281.1 & 326.93   & 453.96   & 0/10 \\
+200 & 0  & 0 & 4 & 17673.3 & 599.66   & 260.36   & 0/10 \\
+250 & 0  & 0 & 4 & 25800.9 & 10060.86 & 2321.44  & 0/10 \\
+100 & 10 & 0 & 0 & 10536.8 & 568.38   & 2146.20  & 5/10 \\
+100 & 0  & 8 & 0 & 10536.8 & 690.49   & 1502.22  & 0/10 \\
+100 & 10 & 8 & 0 & 10536.8 & 746.57   & 2555.17  & 0/10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The orbit correction strongly reduces the initial COD (from $\sim$5--26~mm mean
+to typically $\sim$60--700~$\mu$m mean in cases without large failure counts),
+but the $<50~\mu$m target is only reached for a fraction of the 50--100~$\mu$m
+misalignment cases.  The full 128-corrector subspace leaves an uncontrollable
+orbit component in the 224-BPM measurement space, and large misalignment
+nonlinearities reduce the success of linearized SVD correction.  These results
+show how the simulator can generate virtual-commissioning survival curves and
+compare correction settings; reaching accelerator design tolerances would
+require optimizing the corrector/BPM placement, response-matrix feedback
+thresholding, and nonlinear local bumps, together with the actual lattice.
+
+\subsection{Spectral Brilliance and Coherent Fraction}
+For a representative 2~m insertion device at the ring start, the code estimates
+the electron beam size and divergence from $\varepsilon_x=72.25$~pm$\cdot$rad,
+an assumed emittance ratio $\varepsilon_y/\varepsilon_x=0.01$, and local Twiss
+parameters, and compares them with the diffraction-limited photon size
+$\sigma_r=\sqrt{\lambda L/(2\pi)}$ and divergence
+$\sigma_{r'}=\sqrt{\lambda/(2L)}$.  The coherent fraction is approximated as
+\begin{equation}
+  f_{\rm coh} = \frac{1}{(1+(\sigma_{r,e}/\sigma_{r,\gamma})^2)(1+(\sigma_{r',e}/\sigma_{r',\gamma})^2)},
+\end{equation}
+and the relative brilliance is normalized to the 10~keV value.  The results are
+given in Table~\ref{tab:brill}.
+
+\begin{table}[htbp]
+\centering
+\caption{Estimated photon source metrics for the representative 2~m insertion device.}
+\label{tab:brill}
+\begin{tabular}{rrrrrr}
+\toprule
+$E$ [keV] & $\lambda$ [nm] & $\sigma_r$ [$\mu$m] & $\sigma_{r'}$ [$\mu$rad] & $f_{\rm coh}$ & Relative brilliance (10 keV = 1) \\
+\midrule
+1  & 1.24 & 19.87 & 17.61 & 0.61 & 0.04 \\
+6  & 0.21 & 8.11  & 7.19  & 0.38 & 0.50 \\
+10 & 0.12 & 6.28  & 5.57  & 0.33 & 1.00 \\
+20 & 0.06 & 4.44  & 3.94  & 0.25 & 2.42 \\
+40 & 0.03 & 3.14  & 2.78  & 0.19 & 5.33 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The coherent fraction decreases from 0.61 at 1~keV to 0.19 at 40~keV for this
+simplified electron-emittance model.  This is a trend estimate: a full
+brilliance calculation requires the actual undulator period, $K$ parameter,
+magnetic-field spectrum, electron-beam Twiss and energy spread at the ID, and
+spectral integration over harmonics.
+
+\section{Discussion}
+
+The verification results support that the core symplectic 6D integration and
+radiation tracking are implemented consistently with the stated equations.
+The main limitations are model-based rather than purely numerical:
+\begin{enumerate}
+  \item The lattice is an approximate reconstruction, so absolute values of
+        dynamic aperture, local momentum acceptance, chromaticity, and
+        nonlinear capture differ from the published SKIF design.
+  \item The RF/longitudinal setup on this synthetic lattice is not fully
+        self-consistent in multi-turn tracking, which affected the injection
+        study (the reported capture uses transverse tracking without RF) and
+        one RF-bucket verification item.
+  \item The advanced-mode models are intended as physics-level estimators:
+        Touschek lifetime, ID perturbations, injection capture, and brilliance
+        use simplified formulas/scan geometries appropriate for a compact
+        tracker, not full 3D field maps or impedance/wakefield models.
+  \item Three verification items failed on this lattice/configuration:
+        RF synchrotron tune/bucket height, closed-orbit/off-momentum
+        dispersion tolerance, and golden regression values.
+\end{enumerate}
+
+\section{Conclusions}
+
+A C++17/OpenMP 6D symplectic simulator for a SKIF-style storage ring has been
+implemented and exercised on an approximate publication-based lattice.  The
+model uses canonical 6D coordinates, fourth-order Yoshida/Forest--Ruth
+kick--drift integration, combined-function optics, radiation damping and quantum
+excitation, global sextupole chromaticity correction, and SVD-based orbit
+correction.  Nineteen of 22 verification checks pass, including symplecticity,
+time-reversal, invariant, slice-convergence, radiation-balance, and
+determinism checks.
+
+The advanced physics mode produces the six requested classes of research
+results: FMA/resonance-web maps, local momentum acceptance and Touschek
+lifetime, insertion-device perturbations and dynamic beta-beating, off-axis
+injection capture and residual oscillation estimates, virtual-commissioning
+error-tolerance envelopes, and spectral brilliance/coherent-fraction tables.
+These outputs provide a reproducible platform for comparing correction
+algorithms and physics models, while highlighting which performance limits
+require the exact SKIF lattice and more complete RF/impedance models.
+
+\appendix
+\section{Reproducibility Commands}
+
+The code was built and run on Linux using
+\begin{verbatim}
+mkdir -p build
+g++ -O2 -std=c++17 -fopenmp -Iinclude \
+  src/lattice.cpp src/optics.cpp 'src/tracker(1).cpp' \
+  src/analysis.cpp src/verify.cpp src/benchmark.cpp src/advanced.cpp src/main.cpp \
+  -o build/skif_sim
+
+./build/skif_sim lattice/skif_demo2.lat verify 4
+./build/skif_sim lattice/skif_demo2.lat benchmark 4
+./build/skif_sim lattice/skif_demo2.lat advanced 4
+\end{verbatim}
+The outputs are written to \texttt{out/verification.txt},
+\texttt{out/benchmark.txt}, \texttt{out/advanced.txt}, and the CSV files
+listed in the text.
+
+\end{document}

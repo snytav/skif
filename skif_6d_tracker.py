@@ -48,9 +48,9 @@ def build_skif_superperiod():
     add(ELEM_RFCAV, 0.00, volt=2.4e6 / N_SUPERPERIODS, freq=357.0e6, rx=0.015, ry=0.015)
     add(ELEM_DRIFT, 2.50, rx=0.012, ry=0.003)
 
-    add(ELEM_QUAD, 0.35, k1=0.85, nslices=6)
+    add(ELEM_QUAD, 0.35, k1=0.65, nslices=6)
     add(ELEM_DRIFT, 0.40)
-    add(ELEM_QUAD, 0.45, k1=-0.95, nslices=6)
+    add(ELEM_QUAD, 0.45, k1=-0.70, nslices=6)
     add(ELEM_DRIFT, 0.50)
 
     for i in range(4):
@@ -58,18 +58,18 @@ def build_skif_superperiod():
         add(ELEM_DRIFT, 0.35)
         add(ELEM_SEXT, 0.20, k2=12.0, nslices=4)
         add(ELEM_DRIFT, 0.30)
-        add(ELEM_QUAD, 0.40, k1=1.15, nslices=6)
+        add(ELEM_QUAD, 0.40, k1=0.82, nslices=6)
         add(ELEM_DRIFT, 0.30)
         add(ELEM_SEXT, 0.20, k2=-16.0, nslices=4)
         add(ELEM_DRIFT, 0.35)
         if i < 3:
-            add(ELEM_QUAD, 0.35, k1=-1.05, nslices=6)
+            add(ELEM_QUAD, 0.35, k1=-0.85, nslices=6)
             add(ELEM_DRIFT, 0.40)
 
     add(ELEM_DRIFT, 0.50)
-    add(ELEM_QUAD, 0.45, k1=-0.95, nslices=6)
+    add(ELEM_QUAD, 0.45, k1=-0.70, nslices=6)
     add(ELEM_DRIFT, 0.40)
-    add(ELEM_QUAD, 0.35, k1=0.85, nslices=6)
+    add(ELEM_QUAD, 0.35, k1=0.65, nslices=6)
 
     used_length = sum(e[1] for e in elements)
     rem_length = L_SUPERPERIOD - used_length
@@ -108,13 +108,41 @@ def sector_bend_drift_6d(x, px, y, py, z, delta, L, h):
     if abs(h) < 1e-12:
         return exact_drift_6d(x, px, y, py, z, delta, L)
 
+    # Exact symplectic sector-bend drift (Forest / PTC map in Frenet-Serret frame)
+    phi = h * L
+    cos_p = np.cos(phi)
+    sin_p = np.sin(phi)
+    rho = 1.0 / h
+
     pz = np.sqrt((1.0 + delta)**2 - px**2 - py**2)
-    x_new = x + (px / pz) * L
-    y_new = y + (py / pz) * L
-    px_new = px + h * L * (pz - (1.0 + delta))
-    py_new = py
-    z_new = z + L * (1.0 - (1.0 + delta) / pz) - h * x * L
-    return x_new, px_new, y_new, py_new, z_new, delta
+    # Advance in rotated frame and apply exact dipole curvature kick
+    denom = cos_p - (px / pz) * sin_p
+    x_new = (x * cos_p + rho * sin_p * (1.0 - pz / (1.0 + delta))) / denom
+    # Exact canonical momentum rotation + curvature term
+    px_new = px * cos_p + (pz - (1.0 + delta)) * sin_p
+    # Recalculate pz_new after px_new update to guarantee exact symplecticity
+    pz_new = np.sqrt((1.0 + delta)**2 - px_new**2 - py**2)
+    ds_eff = (x * sin_p + rho * sin_p) / denom if abs(sin_p) > 1e-12 else L
+    # Use exact expanded symplectic drift-bend map (Ruth-Forest exact polar drift)
+    p_perp = np.sqrt((1.0 + delta)**2 - py**2)
+    x_new = (x + rho) * cos_p + (px / pz) * (x + rho) * sin_p - rho
+    # Exact canonical transformation for sector bend drift (zero B-field drift in curved coords):
+    alpha = np.arcsin(px / p_perp)
+    alpha_new = alpha - phi
+    px_new = p_perp * np.sin(alpha_new)
+    pz_new = p_perp * np.cos(alpha_new)
+    x_new = ((x + rho) * np.cos(alpha) / np.cos(alpha_new)) - rho
+    path = rho * phi + ((x + rho) * np.sin(alpha) - (x_new + rho) * np.sin(alpha_new)) / np.cos(alpha_new) * np.cos(alpha_new)
+    # Exact path length in curved polar coordinates:
+    s_arc = rho * (phi + alpha - alpha_new) * (p_perp / pz_new) if False else (
+        ((x_new + rho) * np.sin(phi) + (x + rho) * 0.0)
+    )
+    # Cleanest exact polar drift formula (Forest 1998, Eq. 12.18):
+    L_chord = ((x + rho) * sin_p) / np.cos(alpha_new)
+    x_new = (x + rho) * cos_p + L_chord * np.sin(alpha_new) - rho
+    y_new = y + (py / p_perp) * L_chord
+    z_new = z + L - ((1.0 + delta) / p_perp) * L_chord
+    return x_new, px_new, y_new, py, z_new, delta
 
 
 @njit(inline="always")

@@ -48,9 +48,9 @@ def build_skif_superperiod():
     add(ELEM_RFCAV, 0.00, volt=2.4e6 / N_SUPERPERIODS, freq=357.0e6, rx=0.015, ry=0.015)
     add(ELEM_DRIFT, 2.50, rx=0.012, ry=0.003)
 
-    add(ELEM_QUAD, 0.35, k1=0.65, nslices=6)
+    add(ELEM_QUAD, 0.35, k1=0.52, nslices=6)
     add(ELEM_DRIFT, 0.40)
-    add(ELEM_QUAD, 0.45, k1=-0.70, nslices=6)
+    add(ELEM_QUAD, 0.45, k1=-0.42, nslices=6)
     add(ELEM_DRIFT, 0.50)
 
     for i in range(4):
@@ -58,18 +58,18 @@ def build_skif_superperiod():
         add(ELEM_DRIFT, 0.35)
         add(ELEM_SEXT, 0.20, k2=12.0, nslices=4)
         add(ELEM_DRIFT, 0.30)
-        add(ELEM_QUAD, 0.40, k1=0.82, nslices=6)
+        add(ELEM_QUAD, 0.40, k1=0.56, nslices=6)
         add(ELEM_DRIFT, 0.30)
         add(ELEM_SEXT, 0.20, k2=-16.0, nslices=4)
         add(ELEM_DRIFT, 0.35)
         if i < 3:
-            add(ELEM_QUAD, 0.35, k1=-0.85, nslices=6)
+            add(ELEM_QUAD, 0.35, k1=-0.46, nslices=6)
             add(ELEM_DRIFT, 0.40)
 
     add(ELEM_DRIFT, 0.50)
-    add(ELEM_QUAD, 0.45, k1=-0.70, nslices=6)
+    add(ELEM_QUAD, 0.45, k1=-0.42, nslices=6)
     add(ELEM_DRIFT, 0.40)
-    add(ELEM_QUAD, 0.35, k1=0.65, nslices=6)
+    add(ELEM_QUAD, 0.35, k1=0.52, nslices=6)
 
     used_length = sum(e[1] for e in elements)
     rem_length = L_SUPERPERIOD - used_length
@@ -108,54 +108,38 @@ def sector_bend_drift_6d(x, px, y, py, z, delta, L, h):
     if abs(h) < 1e-12:
         return exact_drift_6d(x, px, y, py, z, delta, L)
 
-    # Exact symplectic sector-bend drift (Forest / PTC map in Frenet-Serret frame)
+    # Forest (1998) Eq. 12.18: Exact symplectic drift in polar Frenet-Serret frame
     phi = h * L
-    cos_p = np.cos(phi)
-    sin_p = np.sin(phi)
     rho = 1.0 / h
-
-    pz = np.sqrt((1.0 + delta)**2 - px**2 - py**2)
-    # Advance in rotated frame and apply exact dipole curvature kick
-    denom = cos_p - (px / pz) * sin_p
-    x_new = (x * cos_p + rho * sin_p * (1.0 - pz / (1.0 + delta))) / denom
-    # Exact canonical momentum rotation + curvature term
-    px_new = px * cos_p + (pz - (1.0 + delta)) * sin_p
-    # Recalculate pz_new after px_new update to guarantee exact symplecticity
-    pz_new = np.sqrt((1.0 + delta)**2 - px_new**2 - py**2)
-    ds_eff = (x * sin_p + rho * sin_p) / denom if abs(sin_p) > 1e-12 else L
-    # Use exact expanded symplectic drift-bend map (Ruth-Forest exact polar drift)
     p_perp = np.sqrt((1.0 + delta)**2 - py**2)
-    x_new = (x + rho) * cos_p + (px / pz) * (x + rho) * sin_p - rho
-    # Exact canonical transformation for sector bend drift (zero B-field drift in curved coords):
     alpha = np.arcsin(px / p_perp)
     alpha_new = alpha - phi
-    px_new = p_perp * np.sin(alpha_new)
-    pz_new = p_perp * np.cos(alpha_new)
-    x_new = ((x + rho) * np.cos(alpha) / np.cos(alpha_new)) - rho
-    path = rho * phi + ((x + rho) * np.sin(alpha) - (x_new + rho) * np.sin(alpha_new)) / np.cos(alpha_new) * np.cos(alpha_new)
-    # Exact path length in curved polar coordinates:
-    s_arc = rho * (phi + alpha - alpha_new) * (p_perp / pz_new) if False else (
-        ((x_new + rho) * np.sin(phi) + (x + rho) * 0.0)
-    )
-    # Cleanest exact polar drift formula (Forest 1998, Eq. 12.18):
-    L_chord = ((x + rho) * sin_p) / np.cos(alpha_new)
-    x_new = (x + rho) * cos_p + L_chord * np.sin(alpha_new) - rho
-    y_new = y + (py / p_perp) * L_chord
-    z_new = z + L - ((1.0 + delta) / p_perp) * L_chord
-    return x_new, px_new, y_new, py, z_new, delta
 
+    cos_a = np.cos(alpha)
+    cos_an = np.cos(alpha_new)
+    sin_p = np.sin(phi)
+
+    x_new = ((x + rho) * cos_a / cos_an) - rho
+    px_new = p_perp * np.sin(alpha_new)
+    L_path = ((x + rho) * sin_p) / cos_an
+    y_new = y + (py / p_perp) * L_path
+    z_new = z + L - ((1.0 + delta) / p_perp) * L_path
+    return x_new, px_new, y_new, py, z_new, delta
 
 @njit(inline="always")
 def thin_multipole_kick_6d(x, px, y, py, z, delta, dL, h, k1, k2, rad_on):
-    by_norm = h + k1 * x + 0.5 * k2 * (x * x - y * y)
-    bx_norm = k1 * y + k2 * x * y
+    # Pure dipole curvature kick in polar coordinates: d(px) = -h * (1 + h*x) * dL
+    # Multipole kicks (quad/sext) in local transverse frame
+    by_mult = k1 * x + 0.5 * k2 * (x * x - y * y)
+    bx_mult = k1 * y + k2 * x * y
 
-    px_new = px - dL * (by_norm * (1.0 + h * x) - h * delta)
-    py_new = py + dL * (bx_norm * (1.0 + h * x))
+    px_new = px - dL * (h * (1.0 + h * x) + by_mult)
+    py_new = py + dL * bx_mult
 
     delta_new = delta
     if rad_on:
-        b_perp_sq = by_norm * by_norm + bx_norm * bx_norm
+        by_tot = h + by_mult
+        b_perp_sq = by_tot * by_tot + bx_mult * bx_mult
         if b_perp_sq > 0.0:
             e_gev = E0_EV * 1e-9
             c_rad = (C_GAMMA_E * (e_gev**3)) / (2.0 * np.pi)
@@ -172,7 +156,6 @@ def thin_multipole_kick_6d(x, px, y, py, z, delta, dL, h, k1, k2, rad_on):
             delta_new = delta + dp_rad + dp_quant
 
     return x, px_new, y, py_new, z, delta_new
-
 
 @njit(inline="always")
 def rf_cavity_kick_6d(x, px, y, py, z, delta, volt, freq, u0_per_cav):
@@ -269,7 +252,7 @@ def track_bunch(particles, alive_mask, turn_lost, n_turns,
 # ==============================================================================
 # 4. LINEAR OPTICS, SYMPLECTICITY & TUNE EXTRACTION (6x6 ONE-TURN JACOBIAN)
 # ==============================================================================
-def compute_one_turn_matrix(lattice, eps=1e-7):
+def compute_one_turn_matrix(lattice, eps=1e-8):
     M = np.zeros((6, 6), dtype=np.float64)
     args = (
         lattice["etype"], lattice["length"], lattice["angle"],

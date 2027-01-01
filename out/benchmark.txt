@@ -1,0 +1,22 @@
+SKIF custom 6D symplectic simulation (C++17 + OpenMP)
+lattice: lattice/skif_demo2.lat
+mode   : benchmark   OpenMP threads (capped at 4) = 4
+
+loaded 1744 elements, circumference = 476.139999 m
+
+
+============= PHYSICAL BENCHMARK (REACHABLE GOALS) =============
+lattice model         : approximate synthetic LF/HF cell lattice (not exact BINP design deck)
+lattice circumference : 476.1400 m, E0 = 3.0000 GeV
+goals                 : emittance and corrected chromaticity as pass/fail; other quantities reported as diagnostics
+[ PASS ] natural emittance : 72.2522 pm.rad (goal 72-75 pm.rad)
+[ REPORTED ] natural xi_x/y    : -154.8816 / -63.5461 (published SKIF reference -162 to -149 / -58 to -55; not a pass/fail goal)
+[ PASS ] corrected xi_x/y  : 1.4986 / 1.4999 (goal +1 to +2)
+[ REPORTED ] dynamic aperture  : 6.5000 mm horizontal, 2.6000 mm vertical at injection (published SKIF reference 10-12 mm / 3-4 mm; 1000 turns, 41 x 41 axis samples, wall 6.5633 s)
+[ REPORTED ] local momentum acceptance : 1.6865 % (published SKIF reference >= 2.6%; off-momentum closed orbit, 600 turns, wall 5.6788 s)
+[ REPORTED ] error sensitivity / SVD correction : 100 seeds, failed=3 (97.00% successful), sigma_x=sigma_y=100.0 um, BPMs/correctors = 224 / 128
+        COD rms before : mean 10693.24 um, max 22896.25 um
+        COD rms after  : mean 551.06 um, max 3617.99 um, p95 2655.37 um, below 50 um 45/100, SVD rank 128/128, cond 13503.06/8414.17, wall 102.16 s
+        post-correction emittance : 235.6261 pm.rad (design 72.2522, mean tracked ratio 3.2612)
+benchmark wall time : 114.4056 s
+===============================================================

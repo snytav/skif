@@ -1,0 +1,46 @@
+SKIF custom 6D symplectic simulation (C++17 + OpenMP)
+lattice: lattice/skif_demo2.lat
+mode   : verify   OpenMP threads (capped at 4) = 4
+
+loaded 1744 elements, circumference = 476.139999 m
+
+================ LINEAR OPTICS ================
+circumference          : 476.1400 m
+betatron tunes         : nu_x = 51.3316   nu_y = 17.8939
+Twiss at ring start    : beta_x = 10.6315 m  alpha_x = 0.6812   beta_y = 3.8177 m  alpha_y = -0.0163
+dispersion (start)     : eta = 0.0499 m  eta' = -0.0021   range in dipoles [0.0020, 0.0620] m
+I1..I5                 : I1=0.0244 I2=0.4300 I3=0.0245 I4=-0.3198 I5=0.0000
+damping partition Jx   : 1.7437   Js = 1.2563
+momentum compaction    : alpha_c = 0.0001
+energy loss / turn U0  : 0.4903 MeV
+natural emittance eps_x: 72.2522 pm.rad  (0.0000 m.rad)
+equil. energy spread   : sigma_delta = 0.0008
+damping times          : tau_x = 0.0111 s  tau_y = 0.0194 s  tau_z = 0.0155 s
+chromaticity           : xi_x = -154.8816   xi_y = -63.5461
+==============================================
+
+================ VERIFICATION SUITE ================
+[PASS] symplectic 6D Jacobian : max|M^T J M - J| = 9.309e-10, |det(M)-1| = 1.840e-10
+[PASS] Courant-Snyder invariant : max |Jx/Jx0 - 1| over 2000 turns = 9.855e-06
+[PASS] slice convergence : tunes vs slices: ns=2 (dx=1.78e-01, dy=1.62e-01) ns=4 (dx=9.58e-03, dy=6.13e-02) ns=8 (dx=5.72e-04, dy=3.75e-03) ns=16 (dx=3.52e-05, dy=2.32e-04) ns=32 (dx=2.06e-06, dy=1.36e-05) ns=64 (dx=0.00e+00, dy=0.00e+00) 
+[PASS] U0 from tracking : U0(tracking) = 4.903e-01 MeV, U0(integrals) = 4.903e-01 MeV, rel.err = 1.026e-04
+[PASS] damping partition : lambda_x=2.832e-04 (exp 2.850e-04), lambda_y=1.634e-04 (exp 1.634e-04), lambda_s=2.109e-04 (exp 2.053e-04)
+[PASS] radiation equilibrium vs integrals : NP=96 NT=1500 survived=96/96, core(log)=6.247 pm (err 3.934%), core(median)=5.794 pm (err 10.9%), ref(0.3x) 6.503 pm, mean-action/2=6.676 pm, rms=6.373 pm, sigma_delta=0.000247 (ref 0.0002321, err 6.405%)
+[PASS] nonlinear symplectic Jacobian : at x=1 mm, y=0.5 mm, delta=1e-3: max|M^T J M-J|=2.105e-08, |det-1|=5.431e-10
+[PASS] time-reversal inverse map : 10 turns forward + 10 inverse, max coordinate return error = 2.184e-16
+[PASS] analytic thick-element matrix : quad max|M_track-M_analytic|=7.999e-11, bend max|M_track-M_analytic|=1.155e-14
+[PASS] linear optics cross-check : |dnu_x|=1.374e-07, |dnu_y|=9.085e-07, rel.beta x/y=1.805e-09/1.199e-07, |dalpha|=2.164e-08/2.018e-07, rel.eta=2.090e-08, |deta'|=3.975e-11
+[PASS] off-momentum path length / energy conservation : |d delta|=0.000e+00, z(turn)=-2.453e-07, expected -I1*delta=-2.442e-07, rel.err=4.314e-03
+[PASS] RF kick and synchronous energy balance : periodic(rad+RF) orbit residual=6.668e-16, RF kick: one-turn RF kick error=0.000e+00
+[FAIL] RF synchrotron tune / bucket : nu_s tracked=0.0038958 (exp 0.0038875, rel.err 0.0021394, crossings 19), analytic bucket height=0%
+[PASS] radiation loss / quantum statistics : det.loss rel.err=8.909e-07, quantum var=2.013e-04 (expected 2.000e-04, rel.err=6.575e-03), skew=-9.362e-02, excess kurtosis=1.997e-02
+[PASS] bunch envelope damping : lambda_x(envelope)=2.857e-04 (exp 2.850e-04, err 2.430e-03), lambda_y=1.612e-04 (exp 1.634e-04, err 1.384e-02)
+[PASS] SVD solver unit test : recovery max|dx|=1.223e-09, rank=24/24, cond=4.773e+00, synthetic residual ratio=8.281e-01
+[PASS] ORM consistency / linearity : BPMs/correctors=224/128, response rel.RMS error=1.904e-08, 2x-kick linearity error=2.903e-10, max/rms response=1.197e+01/4.307e+00
+[FAIL] closed-orbit solver / off-momentum dispersion : multi-start max COD spread=2.011e-14, one-turn residual=4.584e-14, off-momentum |dx|=2.052e-08, |dpx|=2.242e-09
+[PASS] benchmark DA/MA convergence : DA coarse/fine x=6/6.5 mm (diff 0.5), y=2.5/2.5 mm (diff 4.337e-16), MA(100/200 turns)=1.755/1.687%, rel.diff=0.03895
+[PASS] OpenMP determinism : 1 vs 4 threads over 100 turns: max coordinate difference=0.000e+00, loss patterns equal=yes
+[FAIL] golden regression values : max relative drift from golden synthetic-lattice values=3.557e+00
+[PASS] independent split-step cross-check : quad max|tracker-reference|=1.288e-11, combined bend max|tracker-reference|=5.760e-13
+====================================================
+verification summary: 19 passed, 3 failed

@@ -1,0 +1,20 @@
+\contentsline {section}{\numberline {1}Scope and Lattice Model}{2}{section.1}%
+\contentsline {section}{\numberline {2}Simulation Model and Particle Pushing}{2}{section.2}%
+\contentsline {subsection}{\numberline {2.1}Coordinates and exact drift}{2}{subsection.2.1}%
+\contentsline {subsection}{\numberline {2.2}Combined-function bends and quadrupoles}{3}{subsection.2.2}%
+\contentsline {subsection}{\numberline {2.3}Sextupoles, correctors, and RF}{3}{subsection.2.3}%
+\contentsline {subsection}{\numberline {2.4}Radiation and quantum excitation}{3}{subsection.2.4}%
+\contentsline {subsection}{\numberline {2.5}Apertures and turn-by-turn tracking}{4}{subsection.2.5}%
+\contentsline {section}{\numberline {3}Radiation Integrals and Equilibrium Parameters}{4}{section.3}%
+\contentsline {section}{\numberline {4}Verification Suite}{5}{section.4}%
+\contentsline {section}{\numberline {5}Physical Benchmark Implementation}{5}{section.5}%
+\contentsline {subsection}{\numberline {5.1}Dynamic aperture}{5}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}Local momentum acceptance}{6}{subsection.5.2}%
+\contentsline {subsection}{\numberline {5.3}Misalignment scan and SVD orbit correction}{6}{subsection.5.3}%
+\contentsline {section}{\numberline {6}Benchmark Results}{6}{section.6}%
+\contentsline {paragraph}{Natural and corrected chromaticity.}{6}{section*.2}%
+\contentsline {paragraph}{Dynamic aperture and momentum acceptance.}{6}{section*.3}%
+\contentsline {paragraph}{Orbit correction and post-correction emittance.}{7}{section*.4}%
+\contentsline {section}{\numberline {7}Implementation Notes and Reproducibility}{7}{section.7}%
+\contentsline {section}{\numberline {8}Limitations}{8}{section.8}%
+\contentsline {section}{\numberline {9}Conclusion}{8}{section.9}%

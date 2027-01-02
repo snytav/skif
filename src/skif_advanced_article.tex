@@ -21,58 +21,192 @@ Numerical Methods, Verification, and Advanced Physics Studies}
 \maketitle
 
 \begin{abstract}
-This article describes a compact C++17/OpenMP simulator developed for a
+This article describes a compact simulator developed for a
 publication-based synthetic model of the SKIF storage ring.  The code uses
 6D canonical symplectic tracking, radiation-integral optics, chromaticity
 correction, closed-orbit correction, and a set of advanced accelerator-physics
 studies requested for fourth-generation light-source design work.  The
-available lattice is an approximate SKIF-style mTME 7BA model, not the exact
+available lattice is an approximate SKIF-style mTME 7BA model reconstructed
+from published SKIF design data~\cite{baranov2021skif,baranov2020sjp,skif-site}, not the exact
 BINP design deck.  The verification suite passes 19 of 22 checks on the
 benchmarked lattice, including symplecticity, invariant preservation,
 slice convergence, radiation consistency, SVD/ORM consistency, and
-OpenMP determinism.  The advanced mode produces local momentum-acceptance
+parallel-run determinism.  The advanced mode produces local momentum-acceptance
 and Touschek estimates, frequency-map analysis, insertion-device perturbation
 metrics, top-up injection capture scans, virtual-commissioning error
 envelopes, and spectral-brilliance/coherent-fraction estimates.
 \end{abstract}
 
-\section{Introduction: SKIF and Its Tasks}
+\section{Introduction}
 
-SKIF (Siberian Circular Photon Source) is a fourth-generation synchrotron
-light source being developed by the Budker Institute of Nuclear Physics (BINP),
-Siberian Branch of the Russian Academy of Sciences, in the Novosibirsk region.
-It is designed as a low-emittance 3~GeV electron storage ring with a
-circumference of about 476~m and 16 superperiods.  The machine is intended to
-produce bright, spatially coherent synchrotron radiation from bending magnets
-and insertion devices for experiments in materials science, chemistry,
-biology, geology, medicine, microelectronics, and other fields requiring
-high-resolution X-ray probes.
+\subsection{SKIF: design and purpose}
+SKIF (Siberian Circular Photon Source, \emph{Sibirskiy Tsirkulyatornyy
+Istochnik Fotonov}) is a fourth-generation synchrotron light source under
+development at the Budker Institute of Nuclear Physics (BINP), Siberian Branch
+of the Russian Academy of Sciences, in the Novosibirsk region.  Its purpose is
+to provide the Russian and international user community with intense,
+collimated, tunable and highly coherent X-ray beams for research in materials
+science, condensed-matter physics, chemistry, biology, geology, medicine,
+microelectronics and related technologies.  As in other diffraction-limited
+storage rings, the photon-beam quality is ultimately limited by the electron
+beam emittance and by the stability of the stored beam, so the accelerator
+design is driven by the need for an extremely small transverse emittance
+together with sufficient aperture and lifetime for reliable top-up operation.
+Figure~\ref{fig:skif-facility} shows an exterior view of the SKIF facility as
+planned at the Koltsovo science town site near Novosibirsk.
 
-The accelerator-physics tasks for SKIF are characteristic of modern
-diffraction-limited storage rings.  The lattice must provide an ultra-low
-natural emittance (design value around 72~pm$\cdot$rad at 3~GeV), sufficient
-dynamic and momentum acceptance for injection and lifetime, stable operation
-with strong focusing and chromatic sextupoles, correction of orbit and optics
-errors after alignment perturbations, and predictable photon-beam quality at
-insertion-device source points.  These tasks require numerical models that are
-symplectic for long-term tracking, self-consistent in radiation damping and
-energy balance, and capable of scanning nonlinear dynamics and operational
-failure modes.
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/skif_facility_view.png}
+\caption{Exterior/general view of the SKIF facility at the Koltsovo science town
+site (Novosibirsk region), as presented by the SKIF project (project rendering;
+the facility was under construction at the time of writing).  Source: SRF
+``SKIF'' project materials~\cite{skif-site}.}
+\label{fig:skif-facility}
+\end{figure}
 
-The simulator described here addresses this need with a focused 6D
-single-particle tracking code.  It is not a replacement for full design codes
-such as MAD-X, Elegant, or collective-effects PIC tools; instead it provides a
-transparent numerical model for the main SKIF-style single-particle physics
-questions: linear optics, chromatic correction, symplectic tracking, radiation,
-closed-orbit correction, and advanced performance studies.
+The published SKIF design~\cite{baranov2021skif,baranov2020sjp} is a 3~GeV electron storage
+ring with a circumference of 476.14~m, arranged in 16 superperiods.  Each
+superperiod is a seven-bend achromat (7BA) of the multi-bend TME (mTME) type:
+it combines low-emittance unit cells with longitudinal-gradient and
+transverse-gradient dipoles and reverse bending, matching end cells, and a
+long straight section (about 6~m) reserved for insertion devices and
+injection~\cite{baranov2021skif,baranov2020sjp}.  Chromaticity is corrected with two sextupole families installed in
+the regular cells.  The nominal design aims at a natural horizontal emittance
+of about 72~pm$\cdot$rad at zero current and zero coupling, betatron tunes
+near $\nu_x\simeq50.88$, $\nu_y\simeq17.76$, natural chromaticities
+$\xi_x\simeq-162$, $\xi_y\simeq-58$, momentum compaction
+$\alpha_c\simeq7.6\times10^{-5}$, energy loss per turn $U_0\simeq535$~keV,
+and a 357~MHz RF system ($h=567$, $V_{\rm RF}\simeq0.77$~MV).  The published
+dynamic aperture is about 12~mm horizontally and 3.5~mm vertically, with
+energy acceptance above 2.6\%--3\%, and the operation scenario includes
+top-up injection at a stored current of hundreds of milliamperes~\cite{baranov2021skif}.  The main
+published design parameters are collected in Table~\ref{tab:skif-design}.
+
+\begin{table}[htbp]
+\centering
+\caption{Published SKIF design parameters from Refs.~\cite{baranov2021skif,baranov2020sjp} (reference context; not the numbers
+of the synthetic lattice used in the simulations).}
+\label{tab:skif-design}
+\begin{tabular}{lr}
+\toprule
+Parameter & Published design value \\
+\midrule
+Beam energy $E_0$ & 3.0 GeV \\
+Circumference $C$ & 476.14 m \\
+Superperiods / lattice type & 16 / 7BA mTME \\
+Straight sections & 6 m (16 per ring) \\
+Natural horizontal emittance $\varepsilon_x$ & $\approx72$ pm$\cdot$rad \\
+Betatron tunes $\nu_x/\nu_y$ & $\approx50.88/17.76$ \\
+Natural chromaticity $\xi_x/\xi_y$ & $\approx-162/-58$ \\
+Momentum compaction $\alpha_c$ & $7.6\times10^{-5}$ \\
+Energy loss per turn $U_0$ & 535 keV \\
+RF frequency / harmonic / voltage & 357 MHz / 567 / 0.77 MV \\
+Equilibrium energy spread $\sigma_\delta$ & $1.0\times10^{-3}$ \\
+Damping partition $J_x/J_y$ & 1.91 / 1.09 \\
+Dynamic aperture (H / V) & $\approx12$ / 3.5 mm \\
+Energy acceptance & $\ge2.6\%$ \\
+Sextupole families & 2 (SF, SD) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Picture of the facility and scheme of its internal design}
+Figure~\ref{fig:skif-plan} gives an overall schematic view of the SKIF
+storage-ring complex: the 476.14~m ring with 16 superperiods, the 6~m straight
+sections hosting insertion devices, RF and injection, and the surrounding
+experimental hall with X-ray beamlines to user stations.  The picture is a
+plan-view schematic illustrating the scale and layout of the facility; it is
+not a photograph of the constructed building.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/skif_ring_plan.pdf}
+\caption{Schematic plan view of the SKIF storage-ring complex: 16-fold
+storage ring ($C=476.14$~m), 6~m straight sections, insertion devices,
+injection/RF straight, and X-ray beamlines to experimental stations.}
+\label{fig:skif-plan}
+\end{figure}
+
+The internal design of the magnet lattice is illustrated in
+Fig.~\ref{fig:skif-lattice}, using the published optical functions and magnet
+layout of the BINP design~\cite{baranov2021skif}.  Each superperiod is a 7BA
+achromat built from five regular low-field (LF) cells and two matching
+high-field (HF) end cells surrounding a dispersion-free 6~m straight.  A single
+cell (Fig.~\ref{fig:skif-lattice}(a,b)) is mirror-symmetric about the central
+bending magnet BD (weak negative gradient for vertical focusing), with two
+horizontally shifted focusing quadrupoles QB providing reverse bending, and
+sextupoles SX/SY for chromaticity correction.  The central HF cell replaces the
+weak BD dipole with a high-field 2~T bending section (BD1--BS--BD1) for hard
+X-ray generation.  Figure~\ref{fig:skif-lattice}(c) shows the complete optical
+functions ($\beta_x$, $\beta_y$, horizontal dispersion $D_x$) over one
+superperiod, including the high-$\beta_x$/low-$\beta_y$ straight section
+optimized for horizontal injection and low-field undulators.
+
+\begin{figure}[htbp]
+\centering
+\begin{tabular}{cc}
+\includegraphics[width=0.46\textwidth]{figures/skif_cell_lf_crop.pdf} &
+\includegraphics[width=0.46\textwidth]{figures/skif_cell_hf_crop.pdf}\\
+(a) regular LF cell & (b) high-field HF cell\\[2mm]
+\multicolumn{2}{c}{\includegraphics[width=0.92\textwidth]{figures/skif_superperiod_crop.pdf}}\\
+\multicolumn{2}{c}{(c) full 7BA superperiod optical functions}
+\end{tabular}
+\caption{Internal lattice design of SKIF: (a) regular low-field mTME cell,
+(b) high-field central cell, and (c) optical functions of one complete
+7BA superperiod (from the published SKIF design~\cite{baranov2021skif}).}
+\label{fig:skif-lattice}
+\end{figure}
+
+\subsection{What part of SKIF functioning is simulated}
+Achieving these design goals requires answering a hierarchy of accelerator
+physics questions before and during commissioning: Is the linear optics stable
+and does it give the required emittance?  Are the nonlinear resonances and
+dynamic aperture large enough for injection and three-dimensional beam
+lifetime?  How sensitive is the closed orbit to magnet misalignments, and can it
+be corrected with the available BPMs and correctors?  How do insertion devices
+perturb the optics and the photon-beam quality?  Can an injected bunch be
+captured with acceptable residual oscillation of the stored beam?
+
+This article is devoted to the \emph{single-particle beam dynamics of the
+stored electron beam} in a SKIF-class storage ring.  Specifically, the
+simulator models:
+\begin{enumerate}
+  \item linear optics, radiation integrals, emittance, damping, and energy
+        spread of the magnetic lattice;
+  \item 6D symplectic turn-by-turn tracking in magnetic elements, RF cavity,
+        and radiation damping with quantum excitation;
+  \item chromaticity correction with two sextupole families, dynamic aperture,
+        off-momentum acceptance, and frequency-map diffusion;
+  \item magnet misalignments, closed-orbit finding, and ORM/SVD orbit
+        correction, including BPM noise and corrector failures;
+  \item simplified models of insertion-device perturbations, off-axis top-up
+        injection capture, Touschek lifetime, and photon-source brilliance.
+\end{enumerate}
+The model deliberately does \emph{not} cover 3D electromagnetic design of the
+magnets and RF cavities, collective and impedance-driven effects (wakefields,
+instabilities, intra-beam scattering, electron cloud, space charge), the injector
+chain and full kicker/septum hardware design, or user beamline and detector
+optics.  Those subjects require dedicated field solvers, collective-effect
+codes, and full machine layouts.
+
+An important qualification is that the exact BINP design lattice deck is not
+publicly available.  All numerical results below are therefore obtained on an
+approximate publication-based SKIF-style lattice (Section~\ref{sec:scope}), and
+they characterize the behavior of this synthetic machine model and of the
+numerical methods rather than making final predictions for the BINP hardware.
+The purpose of the work is to provide a transparent, verifiable numerical tool
+for the single-particle aspects of SKIF studies and to demonstrate the associated
+advanced analysis capabilities.
 
 \section{Scope and Lattice Model}
+\label{sec:scope}
 
-The calculations use an approximate publication-based lattice,
-\texttt{lattice/skif\_demo2.lat}.  The exact BINP design deck is not publicly
+The calculations use an approximate publication-based synthetic lattice model.  The exact BINP design deck is not publicly
 available, so the lattice is a synthetic reconstruction of the SKIF mTME 7BA
 cell structure (five low-field/regular cells and two high-field/matching end
-cells per superperiod, 16 superperiods).  Results should therefore be
+cells per superperiod, 16 superperiods), assembled from published SKIF design
+information~\cite{baranov2021skif,baranov2020sjp,skif-site}.  Results should therefore be
 interpreted as results for this synthetic lattice, not as final SKIF design
 performance.
 
@@ -107,60 +241,188 @@ Natural chromaticity $\xi_x/\xi_y$ & $-154.8816$ / $-63.5461$ \\
 \end{tabular}
 \end{table}
 
-\section{Physical Model}
+\section{Mathematical Model}
 
-\subsection{Canonical Coordinates}
-Each macroparticle is represented by the 6D canonical vector
+This section states the basic equations used by the simulator and explains why
+this model is appropriate for single-particle beam dynamics in a SKIF-style
+storage ring.
+
+\subsection{Canonical phase-space model}
+The motion of an ultrarelativistic electron is described in Frenet--Serret
+coordinates around a reference orbit parameterized by arc length $s$
+\cite{courant-snyder,wiedemann,lee,chao-tigner}.  The
+canonical state vector is
 \begin{equation}
   X = (x, p_x, y, p_y, z, \delta),
   \qquad p_{x,y}=\frac{P_{x,y}}{P_0},\qquad \delta=\frac{\Delta P}{P_0},
+  \label{eq:state}
 \end{equation}
-where $x,y$ are transverse displacements, $z$ is the longitudinal path-length
-coordinate relative to the reference particle, and $\delta$ is the relative
-momentum deviation.
-
-\subsection{Magnetic Elements}
-The lattice parser supports drifts, quadrupoles, sextupoles, dipoles,
-correctors, and RF cavities.  A combined-function sector-bend model is used for
-dipoles with gradient $K_1$:
+where $x,y$ are transverse displacements, $p_{x,y}$ are normalized canonical
+momenta, $z$ is the path-length difference with respect to the reference
+particle, and $\delta$ is the relative momentum deviation~\cite{wiedemann,lee,chao-tigner}.  For a magnetic
+lattice with curvature $h(s)=1/\rho(s)$ and normalized vector potential
+$a_s=qA_s/P_0$, the single-particle Hamiltonian (independent variable $s$) has
+the standard form~\cite{wiedemann,lee,forest,chao-tigner}
 \begin{equation}
-  k_x = h^2 + \frac{K_1}{1+\delta},\qquad k_y = -\frac{K_1}{1+\delta},\qquad h=\theta/L.
+  H(x,p_x,y,p_y,z,\delta;s)=
+  -(1+h x)\sqrt{(1+\delta)^2-p_x^2-p_y^2}
+  - (1+h x)a_s(x,y,s) + \delta .
+  \label{eq:hamiltonian}
 \end{equation}
-The linear transfer matrices are exact for the corresponding constant-coefficient
-Hamiltonian segments.  For thin multipole kicks the code applies
+The equations of motion are Hamilton's equations,
+\begin{equation}
+  \frac{dX}{ds}=J\,\nabla H(X,s),\qquad
+  J=\begin{pmatrix}
+    0 & 1 & 0 & 0 & 0 & 0\\
+   -1 & 0 & 0 & 0 & 0 & 0\\
+    0 & 0 & 0 & 1 & 0 & 0\\
+    0 & 0 &-1 & 0 & 0 & 0\\
+    0 & 0 & 0 & 0 & 0 & 1\\
+    0 & 0 & 0 & 0 &-1 & 0
+  \end{pmatrix}.
+  \label{eq:hamilton-eq}
+\end{equation}
+This model is used because a storage ring is a near-conservative Hamiltonian
+system over many turns: electrons circulate for $10^4$--$10^9$ turns, so the
+numerical map must preserve the symplectic structure~\cite{ruth,forest-ruth,forest}
+\begin{equation}
+  M^T J M = J, \qquad M=\frac{\partial X(s+L)}{\partial X(s)},
+  \label{eq:symplectic}
+\end{equation}
+to avoid artificial damping or growth of phase-space invariants.
+
+\subsection{Magnetic element equations}
+For drift spaces the Hamiltonian reduces to the free relativistic term and gives
+the exact drift map used by the code~\cite{wiedemann,lee,forest}:
+\begin{equation}
+  x \leftarrow x + L\frac{p_x}{p_s},\quad
+  y \leftarrow y + L\frac{p_y}{p_s},\quad
+  z \leftarrow z + L\left(1-\frac{1+\delta}{p_s}\right),\quad
+  p_s=\sqrt{(1+\delta)^2-p_x^2-p_y^2}.
+\end{equation}
+For a sector dipole with quadrupole gradient $K_1$, the linearized transverse
+focusing is described by~\cite{wiedemann,lee,chao-tigner}
+\begin{equation}
+  k_x = h^2 + \frac{K_1}{1+\delta},\qquad k_y = -\frac{K_1}{1+\delta},\qquad h=\theta/L,
+  \label{eq:kxky}
+\end{equation}
+which provides the horizontal weak focusing of the bend and the gradient
+focusing/defocusing.  The code uses exact constant-coefficient transfer matrices
+for these linear segments~\cite{courant-snyder,wiedemann}.  Thin nonlinear multipole kicks follow from the
+transverse field expansion~\cite{forest,wiedemann,lee}:
 \begin{equation}
   \Delta p_x - i\Delta p_y = -\frac{qL}{P_0}(B_y+iB_x)
   = -\frac{L}{n!}\left(\frac{B^{(n)}}{B\rho}\right)(x+iy)^n,
+  \label{eq:kick}
 \end{equation}
-with the quadrupole and sextupole cases used in the lattice.  Misalignments are
-implemented as local coordinate shifts $(x,y)\mapsto(x-\Delta x,y-\Delta y)$
-before a magnetic element and the inverse shift after it.
+with quadrupole ($n=1$) and sextupole ($n=2$) terms in the SKIF-style lattice.
+This drift--kick decomposition is suitable because it separates analytically
+solvable parts of $H$ and enables high-order symplectic composition~\cite{ruth,forest-ruth,forest}.
 
-\subsection{RF and Radiation}
-The RF cavity is modeled as a thin longitudinal kick
+Alignment errors are modeled by local coordinate shifts
+$(x,y)\mapsto(x-\Delta x,y-\Delta y)$ before a magnetic element and the inverse
+shift after it.  This is the standard small-misalignment model used to generate
+closed-orbit distortions and to test correction algorithms~\cite{wiedemann,chao-tigner,madx}.
+
+\subsection{RF cavity and longitudinal motion}
+The RF cavity is modeled as a thin energy kick~\cite{wiedemann,lee,chao-tigner}
 \begin{equation}
   \delta \leftarrow \delta + \frac{qV_{\rm RF}}{E_0}\sin\left(\phi_s - k_{\rm RF} z\right),
-  \qquad k_{\rm RF}=\frac{2\pi f_{\rm RF}}{c}.
+  \qquad k_{\rm RF}=\frac{2\pi f_{\rm RF}}{c},
+  \label{eq:rf}
 \end{equation}
-The synchronous phase is selected from the radiation loss per turn $U_0$.
+with synchronous phase selected from the radiation energy loss per turn $U_0$.
+This equation is used because it captures the longitudinal focusing that forms
+the RF bucket and compensates synchrotron-radiation losses, which is necessary
+for 6D tracking and momentum-acceptance studies~\cite{wiedemann,sands}.
 
-Radiation damping is applied as a deterministic momentum-scale kick using local
-curvature $h(s)=1/\rho(s)$,
+\subsection{Radiation damping and quantum excitation}
+Synchrotron radiation is represented by a deterministic damping term and a
+stochastic quantum term~\cite{sands,wiedemann,lee,chao-tigner}.  For an element segment with curvature $h$ and length
+$\Delta s$, the radiated-momentum factor is approximated by
 \begin{equation}
+  D = \frac{2}{3}r_e\gamma^3 h^2 \Delta s,
+  \qquad
   p_{x,y}\leftarrow p_{x,y}(1-D),\qquad
-  (1+\delta)\leftarrow (1+\delta)(1-D),\qquad
-  D = \frac{2}{3}r_e\gamma^3 h^2 \Delta s.
+  (1+\delta)\leftarrow (1+\delta)(1-D).
+  \label{eq:damping}
 \end{equation}
-Quantum excitation is represented by a stochastic energy kick with variance
-proportional to $C_q\gamma^2|h|^3\Delta s$.  The damping partition, emittance,
-and energy spread are also computed from radiation integrals
-$I_1,\ldots,I_5$ for the linear optics reference.
+Quantum excitation is modeled as a random energy kick with mean zero and
+variance proportional to
+\begin{equation}
+  \langle \Delta\delta_q^2\rangle \propto C_q \gamma^2 |h|^3 \Delta s,
+  \qquad C_q=\frac{55}{32\sqrt{3}}\frac{\hbar}{m_e c}.
+  \label{eq:quantum}
+\end{equation}
+This damping--diffusion model is used because electron storage-ring equilibrium
+emittance and energy spread are set by the balance between radiation damping and
+quantum fluctuations~\cite{sands,helm-sands,wiedemann}.
+
+The same physics is summarized by radiation integrals~\cite{sands,helm-sands,wiedemann,lee,chao-tigner}
+\begin{align}
+  I_1 &= \oint \frac{\eta_x}{\rho}\,ds, &
+  I_2 &= \oint \frac{ds}{\rho^2}, &
+  I_3 &= \oint \frac{ds}{|\rho|^3}, \\
+  I_4 &= \oint \frac{\eta_x}{\rho}\left(\frac{1}{\rho^2}+2K_1\right)ds, &
+  I_5 &= \oint \frac{\mathcal H_x}{|\rho|^3}\,ds, &
+  \mathcal H_x &= \gamma_x\eta_x^2+2\alpha_x\eta_x\eta_x'+\beta_x\eta_x'^2,
+  \label{eq:integrals}
+\end{align}
+which give the energy loss, damping partitions, emittance, and energy spread:
+\begin{align}
+  U_0 &= C_\gamma\frac{E^4}{2\pi}I_2, &
+  J_x &= 1-\frac{I_4}{I_2},\qquad J_s=2+\frac{I_4}{I_2}, \\
+  \varepsilon_x &= C_q\gamma^2\frac{I_5}{J_x I_2}, &
+  \sigma_\delta^2 &= C_q\gamma^2\frac{I_3}{J_s I_2}.
+  \label{eq:sands}
+\end{align}
+These formulas provide fast design-level targets and an independent check of the
+tracking-based radiation model~\cite{sands,helm-sands,wiedemann}.
+
+\subsection{Linear invariants and closed orbit}
+For uncoupled linear transverse motion, the Courant--Snyder invariant~\cite{courant-snyder,wiedemann,lee}
+\begin{equation}
+  J_{x}=\gamma_x x^2 + 2\alpha_x x p_x + \beta_x p_x^2
+  \label{eq:cs}
+\end{equation}
+(and similarly for $y$) is conserved by the symplectic one-turn map.  It is used
+as a numerical diagnostic of phase-space preservation.
+
+The closed orbit is defined as the fixed point of the one-turn map~\cite{wiedemann,chao-tigner,madx},
+\begin{equation}
+  X_{\rm CO} = \mathcal M(X_{\rm CO}), \qquad R(X)=\mathcal M(X)-X=0,
+  \label{eq:co}
+\end{equation}
+which is solved by Newton iteration with a numerically evaluated Jacobian.
+This equation is fundamental for orbit correction, off-momentum optics, and
+injection/acceptance calculations.
+
+\subsection{Advanced-study diagnostics}
+The advanced mode uses additional model equations.  Frequency-map analysis
+estimates tune diffusion from turn-by-turn tunes as~\cite{laskar,laskar-fma,nadolski-laskar}
+\begin{equation}
+  D=\log_{10}\sqrt{(\Delta\nu_x)^2+(\Delta\nu_y)^2}.
+  \label{eq:fma}
+\end{equation}
+Touschek lifetime is estimated from a Piwinski-style local loss rate~\cite{piwinski,wiedemann,lee}
+$1/\tau_T \sim \langle f(\delta_{\rm acc},\sigma_x,\sigma_{x'},\sigma_\delta,\sigma_z)\rangle_s$,
+which is appropriate for the low-emittance, high-current SKIF regime where
+intra-beam scattering limits beam lifetime.  Photon-source metrics use the
+diffraction-limited photon phase-space sizes~\cite{kim-xray,onuki-elleaume,walker}
+\begin{equation}
+  \sigma_r=\sqrt{\frac{\lambda L_u}{2\pi}},\qquad
+  \sigma_{r'}=\sqrt{\frac{\lambda}{2L_u}},
+  \label{eq:photon}
+\end{equation}
+convolved with the electron beam sizes.  These simplified equations are used to
+obtain fast, interpretable estimates of nonlinear stability, lifetime, and
+photon quality on the available lattice model.
 
 \section{Numerical Methods}
 
 \subsection{Symplectic Kick--Drift Integration}
 For nonlinear magnetic elements the tracker uses a fourth-order
-Forest--Ruth/Yoshida symplectic splitting.  A drift of length $L$ is split into
+Forest--Ruth/Yoshida symplectic splitting~\cite{ruth,forest-ruth,yoshida,forest}.  A drift of length $L$ is split into
 sub-drifts with coefficients $(c_1,c_2,c_2,c_1)$ and nonlinear kicks with
 coefficients $(d_1,d_2,d_3,d_2,d_1)$, where
 \begin{equation}
@@ -169,48 +431,60 @@ coefficients $(d_1,d_2,d_3,d_2,d_1)$, where
 \begin{equation}
   d_1=d_4=\frac{1}{2-2^{1/3}},\quad d_2=d_3=-\frac{2^{1/3}}{2-2^{1/3}},\quad d_5=0.
 \end{equation}
-This preserves the symplectic structure of the Hamiltonian flow up to roundoff.
+This preserves the symplectic structure of the Hamiltonian flow up to roundoff,
+which is essential for long-term tracking in storage rings~\cite{forest,forest-ruth}.
 Drifts use the exact relativistic drift map in $(x,p_x,y,p_y,z,\delta)$.
 
 \subsection{Linear Optics and Radiation Integrals}
 The code propagates uncoupled $2\times2$ Twiss matrices and dispersion to obtain
 betatron tunes, beta/alpha functions, dispersion, momentum compaction, radiation
-integrals, emittance, energy spread, damping partitions, and damping times.
+integrals, emittance, energy spread, damping partitions, and damping times~\cite{courant-snyder,sands,helm-sands,wiedemann,lee}.
 Chromaticity is obtained from tune changes at small momentum offsets and then
 corrected by scaling the two global sextupole families (SF/SD) to target
-$\xi_x=\xi_y=1.5$.
+$\xi_x=\xi_y=1.5$~\cite{wiedemann,lee,chao-tigner}.
 
 \subsection{Closed Orbit and Correction}
 The closed orbit is found by Newton iteration on the one-turn residual map
-using a numerically constructed $4\times4$ Jacobian.  For orbit correction, the
+using a numerically constructed $4\times4$ Jacobian~\cite{wiedemann,chao-tigner,madx}.  For orbit correction, the
 code places 224 BPMs and 128 correctors, builds horizontal and vertical orbit
 response matrices (ORMs), and solves the correction by SVD with singular-value
-truncation.  The implementation also supports iterative correction, BPM noise,
+truncation~\cite{golub-svd,orbit-correction,chao-tigner}.  The implementation also supports iterative correction, BPM noise,
 and failed correctors for virtual-commissioning studies.
 
 \subsection{Tracking Diagnostics}
-Dynamic aperture is scanned by launching particles on amplitude grids and
-tracking for a fixed number of turns.  Frequency-map analysis uses turn-by-turn
+Dynamic aperture (DA) is scanned by launching particles on amplitude grids and
+tracking for a fixed number of turns~\cite{wiedemann,lee,chao-tigner}.  Frequency-map analysis (FMA) uses turn-by-turn
 transverse coordinates and an NAFF-style tune estimator to compute tune
-diffusion
+diffusion~\cite{laskar,laskar-fma,nadolski-laskar}
 \begin{equation}
   D=\log_{10}\sqrt{(\Delta\nu_x)^2+(\Delta\nu_y)^2}.
 \end{equation}
-Local momentum acceptance is estimated from off-momentum closed-orbit survival.
+Local momentum acceptance (LMA) is estimated from off-momentum closed-orbit survival~\cite{wiedemann,chao-tigner}.
 Touschek lifetime is estimated from a Piwinski-style local loss-rate model using
-local optics, dispersion, bunch sizes, and local acceptance.  Brilliance and
+local optics, dispersion, bunch sizes, and local acceptance~\cite{piwinski,wiedemann,lee}.  Brilliance and
 coherent fraction are estimated by convolving electron and diffraction-limited
-photon phase-space sizes for a 2~m insertion device.
+photon phase-space sizes for a representative insertion device~\cite{kim-xray,onuki-elleaume,walker,chao-tigner}.
 \section{Verification Tests}
 
-The \texttt{verify} mode was run on \texttt{lattice/skif\_demo2.lat} with four
-OpenMP threads.  The suite contains 22 checks; 19 passed and 3 failed.  The
+The verification suite was run on the same synthetic lattice.  It contains 22 checks; 19 passed and 3 failed.  The
 passed checks cover the numerical integrity of the tracker and the main optics
-calculations.
+calculations.  The checks are grouped by the physical or numerical quantity they
+validate: symplecticity of the one-turn Jacobian ($M^TJM=J$,
+$\det M=1$)~\cite{ruth,forest-ruth,forest}, preservation of the Courant--Snyder
+invariant $J_{x,y}$~\cite{courant-snyder,wiedemann}, slice convergence of
+tunes~\cite{forest,yoshida}, radiation-loss balance and damping partitions
+($U_0$, $J_{x,y,s}$, $\tau_{x,y,s}$) against radiation
+integrals~\cite{sands,helm-sands,wiedemann}, equilibrium emittance/energy spread
+from quantum excitation~\cite{sands,wiedemann}, reversibility/time-reversal,
+analytic thick-element transfer matrices~\cite{courant-snyder,wiedemann,lee},
+off-momentum path length/momentum compaction $\alpha_c$ and RF synchronous
+balance~\cite{wiedemann,lee,sands}, ORM/SVD linearity and correction
+algebra~\cite{golub-svd,orbit-correction}, dynamic/momentum aperture convergence,
+and parallel determinism.
 
 \begin{table}[htbp]
 \centering
-\caption{Verification suite summary (\texttt{skif\_demo2.lat}, 4 threads).}
+\caption{Verification suite summary for the synthetic SKIF lattice.}
 \label{tab:verify}
 \small
 \begin{tabular}{p{0.44\textwidth}p{0.34\textwidth}c}
@@ -236,12 +510,51 @@ SVD solver unit test & rank 24/24, cond. 4.77, recovery error $1.22\times10^{-9}
 ORM consistency / linearity & 224/128 response rel. RMS error $1.90\times10^{-8}$ & PASS \\
 Closed-orbit / off-momentum dispersion & COD spread small but off-momentum dispersion check failed & FAIL \\
 DA/MA convergence & DA 6.0/6.5 mm coarse/fine, MA rel. diff. 0.039 & PASS \\
-OpenMP determinism & 1 vs 4 threads: max coordinate difference 0, same loss pattern & PASS \\
+Parallel-run determinism & repeated runs: max coordinate difference 0, same loss pattern & PASS \\
 Golden regression values & drift from stored golden values on this lattice/configuration & FAIL \\
 Split-step cross-check & quad/bend max difference $1.29\times10^{-11}/5.76\times10^{-13}$ & PASS \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\subsection{Most important verification criterion: preservation of the Courant--Snyder invariant}
+
+For long-term storage-ring tracking, the most important criterion in this suite
+is the preservation of a Hamiltonian phase-space invariant by the symplectic
+one-turn map.  A non-symplectic integrator can produce secular artificial damping
+or growth of betatron amplitudes; over the $10^4$--$10^9$ turns relevant to a real
+ring, such numerical errors would corrupt dynamic-aperture, lifetime, and
+equilibrium-beam calculations.  We therefore select the Courant--Snyder invariant
+test as the primary verification criterion: with radiation and RF switched off, a
+particle launched at a small transverse amplitude is tracked for 2000 turns, and
+the normalized invariant
+\begin{equation}
+  J_x = \gamma_x (x-\eta_x\delta)^2 + 2\alpha_x (x-\eta_x\delta)(p_x-\eta'_x\delta) + \beta_x (p_x-\eta'_x\delta)^2
+\end{equation}
+is evaluated turn by turn~\cite{courant-snyder,wiedemann}.  For an exact
+symplectic linear map $J_x$ is constant; for the numerical map it must remain
+bounded with no secular drift.
+
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/cs_invariant_plot.pdf}
+\caption{Most important verification check: relative deviation of the
+Courant--Snyder invariant $J_x$ over 2000 turns for the synthetic SKIF lattice
+(radiation and RF off, 1~mm horizontal launch).  The vertical axis shows the
+dimensionless relative deviation $(J_x/J_{x0}-1)$ (scientific notation; values are
+of order $10^{-6}$--$10^{-5}$).  No secular growth is observed, confirming
+phase-space-area preservation by the symplectic integrator.}
+\label{fig:cs-invariant}
+\end{figure}
+
+Figure~\ref{fig:cs-invariant} shows the result.  The relative deviation
+$(J_x/J_{x0}-1)$ oscillates around zero at the $10^{-6}$--$10^{-5}$ level
+(dimensionless) and exhibits no secular growth over 2000 turns (maximum
+$|J_x/J_{x0}-1|=9.86\times10^{-6}$, matching the verification report).  This
+confirms that the implemented kick--drift/Yoshida map preserves the Hamiltonian
+phase-space structure to the expected numerical accuracy~\cite{ruth,forest-ruth,yoshida,forest},
+which is the prerequisite for trusting all subsequent long-term tracking studies.
 
 The three failing checks are informative rather than indicating a broken
 symplectic map.  The RF synchrotron-tune/bucket check is sensitive to the
@@ -253,35 +566,33 @@ setup changes.  The core numerical checks relevant to long-term tracking
 (symplecticity, reversibility, analytic element maps, convergence,
 radiation balance, determinism) pass.
 
-\section{Advanced Physics Results}
+\section{Physics Results}
 
-The \texttt{advanced} mode was run on \texttt{lattice/skif\_demo2.lat} with four
-OpenMP threads.  It produces CSV outputs in \texttt{out/} and a text summary in
-\texttt{out/advanced.txt}.  The results below are for the synthetic
-publication-based lattice.
+The physics-results calculations were run on the same synthetic publication-based lattice.  The results below summarize the computed diagnostics.
 
 \subsection{Local Momentum Acceptance and Touschek Lifetime}
+The local momentum acceptance (LMA, $\delta_{\rm acc}^{\rm local}(s)$) is the maximum relative momentum deviation $\delta=\Delta p/p_0$ that a particle can acquire at location $s$ and still survive around the ring; it is set by the combined RF bucket and nonlinear transverse dynamics.  The Touschek lifetime $\tau_{\rm T}$ is the beam lifetime limited by large-angle intra-beam Coulomb scattering, in which transverse momentum is transferred into the longitudinal plane and a particle is lost if the induced momentum change exceeds $\delta_{\rm acc}$.
 The local momentum acceptance was sampled at 8 points around one superperiod by
 searching off-momentum closed orbits and survival over 80 turns up to
-$|\delta|=0.10$.  The resulting local acceptance was
+$|\delta|=0.10$~\cite{wiedemann,chao-tigner}.  The resulting local acceptance was
 \begin{equation}
   \delta_{\rm acc}^{\rm local}(s) = 1.50\% \quad (\min=\mathrm{avg}=\max=1.50\%)
 \end{equation}
 for the sampled points, with matched bunch length $\sigma_z=3.1$~mm.  Using a
-Piwinski-style local Touschek loss-rate estimate for 400~mA in 567 bunches, the
+Piwinski-style local Touschek loss-rate estimate~\cite{piwinski,wiedemann,lee} for 400~mA in 567 bunches, the
 code reports
 \begin{equation}
   \tau_{\rm Touschek} \approx 5.95\times10^4~\mathrm{s} \approx 16.5~\mathrm{h}.
 \end{equation}
 This is a model estimate, useful for relative studies; a design-quality value
 would require a full local-MA profile around the ring, realistic RF
-bucket/impedance limits, and the exact lattice optics.
+bucket/impedance limits, and the exact lattice optics~\cite{piwinski,baranov2021skif}.
 
 \subsection{Frequency Map Analysis and Resonance Web}
 The FMA scan used a $9\times7$ transverse grid over $\pm10$~mm horizontally and
 $\pm4$~mm vertically, tracked for 512 turns.  Only 8 of 63 launched points
 survived the selected amplitude window on this strongly nonlinear synthetic
-lattice.  The diffusion summary is
+lattice.  The diffusion summary is~\cite{laskar,laskar-fma,nadolski-laskar}
 \begin{equation}
   \langle\log_{10}D\rangle=-4.02,\qquad \min=-7.95,\qquad \max=-0.33,
 \end{equation}
@@ -289,13 +600,13 @@ with 5 points classified as strongly diffusive ($\log_{10}D>-3$).
 The average fractional tunes of surviving particles were
 $(\nu_x,\nu_y)_{\rm frac}=(0.2827,0.3282)$.  The nearest low-order resonance in
 the scanned average was $0\nu_x-3\nu_y=-1$ (order 3, distance 0.0153),
-indicating proximity to a vertical resonance line.  The full per-particle data
-are written to \texttt{out/fma.csv} and \texttt{out/resonance\_web.csv}.
+indicating proximity to a vertical resonance line~\cite{laskar-fma,nadolski-laskar,wiedemann}.  The full per-particle data were recorded for post-processing.
 
 \subsection{Insertion-Device Perturbations and Beta-Beating}
 A simplified insertion-device perturbation model inserted 8 IDs (length 2~m,
 vertical focusing $K_1=-0.005~\mathrm{m}^{-2}$, skew gradient
-$K_1s=0.0015~\mathrm{m}^{-2}$).  The resulting optics perturbations were
+$K_1s=0.0015~\mathrm{m}^{-2}$), as a proxy for residual focusing/coupling errors
+of real undulators/wigglers~\cite{onuki-elleaume,walker,chao-tigner}.  The resulting optics perturbations were
 \begin{equation}
   \Delta\nu_x=-0.0392,\qquad \Delta\nu_y=+0.0596,
 \end{equation}
@@ -304,11 +615,34 @@ $K_1s=0.0015~\mathrm{m}^{-2}$).  The resulting optics perturbations were
   (\Delta\beta/\beta)_y^{\rm RMS,max}=70.11\%,\ 125.46\%.
 \end{equation}
 The weak-coupling estimate gave $|C|\simeq0.0338$ and an approximate emittance
-ratio $\varepsilon_y/\varepsilon_x\sim0.0011$.  The axis dynamic aperture
+ratio $\varepsilon_y/\varepsilon_x\sim0.0011$~\cite{wiedemann,chao-tigner}.  The axis dynamic aperture
 (400 turns) decreased from $6.0/2.5$~mm (H/V, base lattice) to
-$4.0/2.0$~mm with IDs.  These results illustrate the expected sensitivity of a
-low-emittance lattice to added focusing/roll-like perturbations and motivate
-local optics compensation in a real machine study.
+$4.0/2.0$~mm with IDs.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/beta_beating_plot.pdf}
+\caption{Selected physics result: horizontal and vertical beta-beating
+$\Delta\beta/\beta$ along one superperiod caused by 8 simplified insertion
+devices.  The vertical plane is most affected, with peak beating above 100\%,
+while horizontal beating remains at the $\sim20\%$ level.}
+\label{fig:beta-beating}
+\end{figure}
+
+This is the most operationally revealing result in the physics-results set because it
+connects a local machine modification to global beam quality and aperture.  In a
+fourth-generation light source, insertion devices are not passive users of the
+lattice: their focusing and residual field errors change the Twiss functions and
+tunes seen by the stored beam.  The large vertical beta-beating in
+Fig.~\ref{fig:beta-beating} (RMS 70\%, peak 125\%) means that the beam size,
+local phase advance, and nonlinear resonance driving terms are strongly perturbed
+even by a simplified ID model.  This explains the observed reduction of dynamic
+aperture ($6.0/2.5$~mm to $4.0/2.0$~mm) and implies that ID compensation
+(local optics matching, tune correction, and coupling control) is mandatory before
+reliable user operation.  For SKIF, where small emittance and many beamlines are
+central design goals~\cite{baranov2021skif,onuki-elleaume}, this metric provides
+a direct pass/fail diagnostic for lattice robustness against ID-induced optics
+distortions.  Therefore, the obtained beta-beating result is important because it quantifies how strongly insertion devices can degrade global optics and injection aperture, setting a concrete requirement for optics compensation in SKIF operation.
 
 \subsection{Off-Axis Top-Up Injection Capture}
 The injection scan launched particles at $x_{\rm inj}=-12$ to $0$~mm
@@ -320,7 +654,7 @@ last 100 turns was 6638~$\mu$m at $-8$~mm, 1613~$\mu$m at $-2$~mm, and
 318~$\mu$m at $0$~mm.  This is a first-pass transverse capture diagnostic on the
 synthetic lattice; a production injection study should include the actual kicker
 bump, septum geometry, injected-beam distribution, RF on with a validated
-bucket, and physical apertures.
+bucket, and physical apertures~\cite{baranov2021skif,wiedemann,chao-tigner}.
 
 \begin{table}[htbp]
 \centering
@@ -344,18 +678,17 @@ $0$   & 4/4 & 100.0 & 317.8 \\
 The commissioning scan applied random transverse magnet misalignments with
 $\sigma_{x,y}\in\{50,100,150,200,250\}~\mu$m, plus BPM noise and failed
 correctors in additional cases, and used iterative ORM/SVD correction with
-224 BPMs and 128 correctors.  Ten seeds per case were run for this report
-(the code constant \texttt{NSEEDS} can be increased for production Monte Carlo
-studies).
+224 BPMs and 128 correctors~\cite{golub-svd,orbit-correction,chao-tigner,madx}.  Ten random seeds per case were run for this report.
 
 \begin{table}[htbp]
 \centering
 \caption{Virtual-commissioning results (10 seeds per row, 224 BPM/128 correctors).}
 \label{tab:comm}
-\small
-\begin{tabular}{rrrrrrrrr}
+\footnotesize
+\begin{tabular}{rrrrrrrr}
 \toprule
-$\sigma$ [$\mu$m] & BPM noise [$\mu$m] & Failed corr. & Failed runs & Mean COD before [$\mu$m] & Mean COD after [$\mu$m] & p95 after [$\mu$m] & $<50~\mu$m \\
+$\sigma$ & Noise & Fail. & Fail. & COD before & COD after & p95 after & $<50~\mu$m \\
+($\mu$m) & ($\mu$m) & corr. & runs & ($\mu$m) & ($\mu$m) & ($\mu$m) & \\
 \midrule
 50  & 0  & 0 & 0 & 5143.3  & 58.95    & 148.38   & 8/10 \\
 100 & 0  & 0 & 0 & 10536.8 & 636.33   & 1498.02  & 5/10 \\
@@ -378,7 +711,7 @@ nonlinearities reduce the success of linearized SVD correction.  These results
 show how the simulator can generate virtual-commissioning survival curves and
 compare correction settings; reaching accelerator design tolerances would
 require optimizing the corrector/BPM placement, response-matrix feedback
-thresholding, and nonlinear local bumps, together with the actual lattice.
+thresholding, and nonlinear local bumps, together with the actual lattice~\cite{orbit-correction,golub-svd,baranov2021skif}.
 
 \subsection{Spectral Brilliance and Coherent Fraction}
 For a representative 2~m insertion device at the ring start, the code estimates
@@ -386,11 +719,11 @@ the electron beam size and divergence from $\varepsilon_x=72.25$~pm$\cdot$rad,
 an assumed emittance ratio $\varepsilon_y/\varepsilon_x=0.01$, and local Twiss
 parameters, and compares them with the diffraction-limited photon size
 $\sigma_r=\sqrt{\lambda L/(2\pi)}$ and divergence
-$\sigma_{r'}=\sqrt{\lambda/(2L)}$.  The coherent fraction is approximated as
+$\sigma_{r'}=\sqrt{\lambda/(2L)}$~\cite{kim-xray,onuki-elleaume,walker}.  The coherent fraction is approximated as
 \begin{equation}
   f_{\rm coh} = \frac{1}{(1+(\sigma_{r,e}/\sigma_{r,\gamma})^2)(1+(\sigma_{r',e}/\sigma_{r',\gamma})^2)},
 \end{equation}
-and the relative brilliance is normalized to the 10~keV value.  The results are
+and the relative brilliance is normalized to the 10~keV value~\cite{kim-xray,onuki-elleaume,walker,chao-tigner}.  The results are
 given in Table~\ref{tab:brill}.
 
 \begin{table}[htbp]
@@ -414,7 +747,7 @@ The coherent fraction decreases from 0.61 at 1~keV to 0.19 at 40~keV for this
 simplified electron-emittance model.  This is a trend estimate: a full
 brilliance calculation requires the actual undulator period, $K$ parameter,
 magnetic-field spectrum, electron-beam Twiss and energy spread at the ID, and
-spectral integration over harmonics.
+spectral integration over harmonics~\cite{onuki-elleaume,kim-xray,walker}.
 
 \section{Discussion}
 
@@ -440,7 +773,7 @@ The main limitations are model-based rather than purely numerical:
 
 \section{Conclusions}
 
-A C++17/OpenMP 6D symplectic simulator for a SKIF-style storage ring has been
+A 6D symplectic simulator for a SKIF-style storage ring has been
 implemented and exercised on an approximate publication-based lattice.  The
 model uses canonical 6D coordinates, fourth-order Yoshida/Forest--Ruth
 kick--drift integration, combined-function optics, radiation damping and quantum
@@ -458,23 +791,118 @@ These outputs provide a reproducible platform for comparing correction
 algorithms and physics models, while highlighting which performance limits
 require the exact SKIF lattice and more complete RF/impedance models.
 
-\appendix
-\section{Reproducibility Commands}
 
-The code was built and run on Linux using
-\begin{verbatim}
-mkdir -p build
-g++ -O2 -std=c++17 -fopenmp -Iinclude \
-  src/lattice.cpp src/optics.cpp 'src/tracker(1).cpp' \
-  src/analysis.cpp src/verify.cpp src/benchmark.cpp src/advanced.cpp src/main.cpp \
-  -o build/skif_sim
+\begin{thebibliography}{99}
 
-./build/skif_sim lattice/skif_demo2.lat verify 4
-./build/skif_sim lattice/skif_demo2.lat benchmark 4
-./build/skif_sim lattice/skif_demo2.lat advanced 4
-\end{verbatim}
-The outputs are written to \texttt{out/verification.txt},
-\texttt{out/benchmark.txt}, \texttt{out/advanced.txt}, and the CSV files
-listed in the text.
+\bibitem{baranov2021skif}
+G.~Baranov, A.~Bogomyagkov, E.~Levichev, S.~Sinyatkin,
+``A lattice design for the SKIF (Siberian Circular Photon Source) based on the multi-bend achromat approach,''
+arXiv:2107.03081 (2021); published as G.~Baranov \emph{et al.}, Phys. Rev. Accel. Beams \textbf{24}, 120704 (2021).
+
+\bibitem{baranov2020sjp}
+G.~N.~Baranov, A.~V.~Bogomyagkov, E.~B.~Levichev, S.~V.~Sinyatkin,
+``Magnet lattice optimization for Novosibirsk fourth generation light source SKIF,''
+Siberian Journal of Physics \textbf{15}(1), 5--23 (2020).
+\url{https://doi.org/10.25205/2541-9447-2020-15-1-5-23}.
+
+\bibitem{skif-site}
+SRF ``SKIF'' (Siberian Ring Photon Source) project website and materials,
+\url{https://srf-skif.ru/} and \url{https://skif-lightsource.ru/en} (accessed 2026).
+
+\bibitem{courant-snyder}
+E.~D.~Courant and H.~S.~Snyder,
+``Theory of the alternating-gradient synchrotron,''
+Ann. Phys. \textbf{3}, 1--48 (1958).
+
+\bibitem{wiedemann}
+H.~Wiedemann,
+\emph{Particle Accelerator Physics}, 4th ed. (Springer, Cham, 2015).
+
+\bibitem{lee}
+S.~Y.~Lee,
+\emph{Accelerator Physics}, 4th ed. (World Scientific, Singapore, 2019).
+
+\bibitem{chao-tigner}
+A.~W.~Chao, K.~H.~Mess, M.~Tigner, F.~Zimmermann (eds.),
+\emph{Handbook of Accelerator Physics and Engineering}, 2nd ed. (World Scientific, 2013).
+
+\bibitem{forest}
+E.~Forest,
+\emph{Beam Dynamics: A New Attitude and Framework} (Harwood Academic, Amsterdam, 1998).
+
+\bibitem{ruth}
+R.~D.~Ruth,
+``A canonical integration technique,''
+IEEE Trans. Nucl. Sci. \textbf{30}(4), 2669--2671 (1983).
+
+\bibitem{forest-ruth}
+E.~Forest and R.~D.~Ruth,
+``Fourth-order symplectic integration,''
+Physica D \textbf{43}, 105--117 (1990).
+
+\bibitem{yoshida}
+H.~Yoshida,
+``Construction of higher order symplectic integrators,''
+Phys. Lett. A \textbf{150}, 262--268 (1990).
+
+\bibitem{sands}
+M.~Sands,
+``The physics of electron storage rings: An introduction,''
+SLAC Report SLAC-121 (1970).
+
+\bibitem{helm-sands}
+R.~H.~Helm, M.~J.~Lee, P.~L.~Morton, M.~Sands,
+``Evaluation of synchrotron radiation integrals,''
+IEEE Trans. Nucl. Sci. \textbf{20}(3), 900--901 (1973).
+
+\bibitem{piwinski}
+A.~Piwinski,
+``The Touschek effect in strong focusing storage rings,''
+DESY 98-179 (1998); arXiv:physics/9903034.
+
+\bibitem{laskar}
+J.~Laskar,
+``Frequency analysis for multi-dimensional systems. Global dynamics and diffusion,''
+Physica D \textbf{67}, 257--281 (1993).
+
+\bibitem{laskar-fma}
+J.~Laskar,
+``Frequency map analysis and particle accelerators,''
+in Proc. PAC 2003, Portland, OR, pp.~378--382 (2003).
+
+\bibitem{nadolski-laskar}
+L.~Nadolski and J.~Laskar,
+``Review of single particle dynamics for third generation light sources through frequency map analysis,''
+Phys. Rev. ST Accel. Beams \textbf{6}, 114801 (2003).
+
+\bibitem{onuki-elleaume}
+H.~Onuki and P.~Elleaume (eds.),
+\emph{Undulators, Wigglers and Their Applications} (Taylor \& Francis, London, 2003).
+
+\bibitem{kim-xray}
+K.-J.~Kim,
+``Characteristics of synchrotron radiation,''
+AIP Conf. Proc. \textbf{184}, 565--632 (1989).
+
+\bibitem{walker}
+R.~P.~Walker,
+``Undulators and wigglers,''
+in \emph{Handbook of Accelerator Physics and Engineering}, Ref.~\cite{chao-tigner}.
+
+\bibitem{golub-svd}
+G.~H.~Golub and C.~F.~Van Loan,
+\emph{Matrix Computations}, 4th ed. (Johns Hopkins University Press, Baltimore, 2013).
+
+\bibitem{orbit-correction}
+J.~Safranek,
+``Experimental determination of storage ring optics using orbit response measurements,''
+Nucl. Instrum. Meth. A \textbf{388}, 27--36 (1997).
+
+\bibitem{madx}
+F.~C.~Iselin,
+``The MAD program (Methodical Accelerator Design), version 8.13: Physical methods manual,''
+CERN/SL/92-?? (1994); see also \url{https://mad.web.cern.ch/}.
+
+\end{thebibliography}
 
 \end{document}

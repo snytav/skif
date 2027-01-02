@@ -1,0 +1,1 @@
+table 1 has a column of "published design values" and the text says, that they are not the values used in simulation. So please add to table 1 the column with values used in simulation, and to the text please add an explanation why the different values are used

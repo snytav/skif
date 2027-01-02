@@ -1,0 +1,74 @@
+\documentclass[border=3mm]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{calc,arrows.meta,positioning,patterns}
+\begin{document}
+\begin{tikzpicture}[scale=0.085,>=Latex]
+  % Colors
+  \definecolor{hall}{RGB}{232,240,248}
+  \definecolor{ringblue}{RGB}{36,84,140}
+  \definecolor{arcblue}{RGB}{58,118,182}
+  \definecolor{beamred}{RGB}{196,58,52}
+  \definecolor{labgray}{RGB}{210,218,226}
+  \definecolor{green}{RGB}{60,140,95}
+
+  % Experimental hall (schematic footprint)
+  \draw[fill=hall,draw=gray!70,line width=1.2pt] (-105,-105) rectangle (105,105);
+  \node[font=\Large\bfseries,color=ringblue] at (0,99) {SKIF storage ring complex (schematic plan)};
+  \node[font=\small,color=black!70] at (0,93)
+    {$E=3$~GeV \quad $C=476.14$~m \quad 16 superperiods (7BA mTME)};
+
+  % Storage-ring tunnel / magnet ring (radius R = C/(2*pi) ~ 75.8 m)
+  \foreach \k in {0,...,15}{
+    \pgfmathsetmacro{\a}{\k*22.5}
+    \pgfmathsetmacro{\b}{\a+22.5}
+    % 7BA arc between straight sections
+    \draw[line width=6pt,color=arcblue] (\a:75.8) arc (\a:\b:75.8);
+    % Straight section (6 m) drawn as a tangential block
+    \begin{scope}[shift={(\a:75.8)},rotate={\a+90}]
+      \draw[fill=white,draw=ringblue,line width=1.0pt] (-3,-4.2) rectangle (3,4.2);
+      \ifnum\k=0
+        \draw[fill=green!70,draw=green!90!black] (-2.3,-2.6) rectangle (2.3,2.6);
+      \else
+        \draw[fill=beamred!65,draw=beamred!90!black] (-2.3,-2.6) rectangle (2.3,2.6);
+      \fi
+    \end{scope}
+    % X-ray beamline from each insertion-device / bending source
+    \ifnum\k=0
+      \draw[line width=0.6pt,color=green!80!black,densely dashed] (\a:81) -- (\a:96);
+      \begin{scope}[shift={(\a:96)},rotate=\a]
+        \node[fill=green!20,draw=green!80!black,inner sep=2pt,font=\tiny] (inj) {Injection / RF};
+      \end{scope}
+    \else
+      \draw[line width=0.6pt,color=beamred!80] (\a:81) -- (\a:91);
+      \begin{scope}[shift={(\a:91)},rotate=\a]
+        \draw[fill=labgray,draw=gray!70] (-3,-1.2) rectangle (3,1.2);
+      \end{scope}
+    \fi
+  }
+
+  % Inner hall workspace and labels
+  \draw[color=gray!45,dashed] (0,0) circle (56);
+  \node[font=\small,color=black!65,align=center] at (0,0)
+    {Experimental floor /\\service and front-end area};
+
+  % Legend
+  \begin{scope}[shift={(-98,-94)}]
+    \draw[fill=white,draw=gray!60] (0,0) rectangle (95,13);
+    \draw[line width=5pt,color=arcblue] (4,9) -- (14,9);
+    \node[font=\tiny,anchor=west] at (16,9) {7BA magnet arc (5 LF + 2 HF cells)};
+    \draw[fill=beamred!65,draw=beamred!90!black] (4,4.5) -- (14,4.5);
+    \node[font=\tiny,anchor=west] at (16,4.5) {6~m straight with insertion device};
+    \draw[fill=green!70,draw=green!90!black] (52,4.5) -- (62,4.5);
+    \node[font=\tiny,anchor=west] at (64,4.5) {Injection / RF straight};
+    \draw[line width=0.6pt,color=beamred!80] (4,1.8) -- (14,1.8);
+    \node[font=\tiny,anchor=west] at (16,1.8) {X-ray beamline to user station};
+  \end{scope}
+
+  % Scale bar (20 m)
+  \begin{scope}[shift={(68,-95)}]
+    \draw[line width=1.4pt] (0,0) -- (20,0);
+    \draw (0,-1) -- (0,1) (10,-1) -- (10,1) (20,-1) -- (20,1);
+    \node[font=\tiny,anchor=south] at (10,1.5) {20~m};
+  \end{scope}
+\end{tikzpicture}
+\end{document}
